@@ -32,20 +32,43 @@ namespace MacDesk
         [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 
-        [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int kind);
-        [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+        [StructLayout(LayoutKind.Sequential)]
+        struct StartupInfo {
+            public int Size;
+            public IntPtr Reserved,Desktop,Title;
+            public int X,Y,Width,Height,Columns,Rows,Fill,Flags;
+            public short Show,ReservedSize;
+            public IntPtr ReservedData,Input,Output,Error;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct ProcessInfo {
+            public IntPtr Process,Thread;
+            public int Pid,Tid;
+        }
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern bool CreateProcessW(string application, StringBuilder command, IntPtr processAttributes,
+            IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string directory,
+            ref StartupInfo startup, out ProcessInfo process);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
 
-        // A GUI child may outlive the server. If it inherits an MCP pipe,
-        // the client cannot observe EOF even after MacDesk has exited.
-        static void KeepStdioPrivate()
+        // A GUI child can outlive the server. Even one inherited copy of
+        // a transport handle can keep a client's stream open indefinitely.
+        static int StartApplication(ProcessStartInfo start)
         {
-            const uint inherit=1; // HANDLE_FLAG_INHERIT
-            foreach (int kind in new[]{-10,-11,-12}) {
-                IntPtr handle=GetStdHandle(kind);
-                if (handle==IntPtr.Zero || handle==new IntPtr(-1)) continue;
-                if (!SetHandleInformation(handle,inherit,0))
-                    throw new DeskError("ACTION_UNAVAILABLE","Cannot isolate desktop launch from the MCP connection.");
+            if (start.UseShellExecute) {
+                // Only the validated default-browser URL uses shell association.
+                using (var opened=Process.Start(start)) return opened?.Id ?? 0;
             }
+            var info=new StartupInfo { Size=Marshal.SizeOf(typeof(StartupInfo)) };
+            var command=new StringBuilder().Append('"').Append(start.FileName).Append('"');
+            if (!String.IsNullOrEmpty(start.Arguments)) command.Append(' ').Append(start.Arguments);
+            // Separate application name is always the resolved allowlisted path.
+            if (!CreateProcessW(start.FileName,command,IntPtr.Zero,IntPtr.Zero,false,0,
+                    IntPtr.Zero,null,ref info,out var created))
+                throw new DeskError("ACTION_UNAVAILABLE","Could not start the requested application.");
+            CloseHandle(created.Thread);
+            CloseHandle(created.Process);
+            return created.Pid;
         }
 
         static bool PrivateWindow(IntPtr hwnd)
@@ -293,16 +316,13 @@ namespace MacDesk
         Map Launch(Map args, CancellationToken cancel)
         {
             var start=PrepareLaunch(args,out string app);
-            KeepStdioPrivate();
             CheckPermission(cancel);
-            using (var launched = Process.Start(start)) {
-                var result = Data("launchRequested",true,"app",app,"next","Check desk_apps for the actual process and window. Use desk_windows if needed.");
-                // Browsers and Store apps often hand off to an existing process.
-                if (launched != null && !launched.HasExited &&
-                    GetWindowThreadProcessId(GetForegroundWindow(),out int active)!=0 && active == launched.Id)
-                    result["pid"] = active;
-                return result;
-            }
+            int pid=StartApplication(start);
+            var result = Data("launchRequested",true,"app",app,"next","Check desk_apps for the actual process and window. Use desk_windows if needed.");
+            // Browsers and Store apps often hand off to an existing process.
+            if (pid>0 && GetWindowThreadProcessId(GetForegroundWindow(),out int active)!=0 && active==pid)
+                result["pid"]=active;
+            return result;
         }
 
         [StructLayout(LayoutKind.Sequential)]
