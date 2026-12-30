@@ -31,7 +31,8 @@ try {
     if (Get-PanelField chinese) { (Get-PanelField language).PerformClick() }
     (Get-PanelField timed).Checked = $true
     (Get-PanelField main).PerformClick()
-    Wait-PanelState { (Get-PanelField test).Enabled }
+    Wait-PanelState { !(Get-PanelField busy) -and !(Get-PanelField checking) -and (Get-PanelField checkedOnce) }
+    if (!(Get-PanelField test).Enabled) { throw (Get-PanelField message).Text }
     if (!(Test-Path $shortcut) -or !(Test-Path "$env:CODEX_HOME/config.toml")) {
         throw "Missing shortcut or configuration"
     }

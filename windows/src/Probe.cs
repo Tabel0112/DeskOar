@@ -33,7 +33,13 @@ namespace MacDesk
             string line=pending.Result;
             if(String.IsNullOrEmpty(line)) throw new IOException("未收到服务响应。");
             var response=(Map)Json.Decode(line);
-            if(!response.ContainsKey("result")) throw new IOException("未收到有效工具结果。");
+            if (!response.ContainsKey("result")) {
+                string code=response.TryGetValue("error",out object error) && error is Map details &&
+                    details.TryGetValue("code",out object number) && number is int ? number.ToString() : "unknown";
+                throw new IOException("未收到有效工具结果。("+method+", "+code+")");
+            }
+            if (!response.TryGetValue("id",out object id) || !Equals(id,seq))
+                throw new IOException("服务响应序号不匹配。("+method+")");
             return (Map)response["result"];
         }
         Map Call(string name,object args,string step)

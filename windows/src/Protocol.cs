@@ -295,7 +295,9 @@ namespace MacDesk
         {
             try
             {
-                var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true), false);
+                // Process.Start may flush a UTF-8 preamble on the Windows stdin
+                // pipe before our writer sees it. Accept one at byte zero only.
+                var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(true, true), false);
                 string line;
                 while ((line = input.ReadLine()) != null)
                 {

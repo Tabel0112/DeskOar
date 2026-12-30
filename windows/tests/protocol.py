@@ -206,6 +206,13 @@ if __name__ == "__main__":
     if not args or not __debug__:
         raise SystemExit(__doc__)
     with server(args) as client:
+        # Windows Process.Start can emit a UTF-8 BOM at the start of the pipe.
+        client.proc.stdin.write("\ufeff")
+        assert client.rpc("ping") == {}
+        client.proc.stdin.write('\ufeff{"jsonrpc":"2.0","method":"ping","id":2}\n')
+        client.proc.stdin.flush()
+        client.recv(None, -32700)
+    with server(args) as client:
         protocol(client)
         if isolated:
             fake(client)
