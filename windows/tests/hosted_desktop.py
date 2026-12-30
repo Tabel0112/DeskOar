@@ -1,5 +1,6 @@
 """Exercise the installed build on disposable Windows CI. No user profiles or remote pages."""
 import base64
+import faulthandler
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -57,11 +58,16 @@ def visit(stack, client, browser, paths):
               "edge": "Microsoft/Edge/Application/msedge.exe"}[browser]
     exe = next(Path(os.environ[root]) / suffix for root in ("ProgramFiles", "ProgramFiles(x86)")
                if (Path(os.environ[root]) / suffix).is_file())
+    stack.callback(report, browser + " profile cleanup")
     folder = stack.enter_context(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
     proc = subprocess.Popen([exe, "--user-data-dir=" + folder, "--no-first-run", "--disable-sync",
                              "--no-default-browser-check", "--disable-background-networking",
                              "--window-size=860,680", *paths], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    stack.callback(proc.terminate)
+    def stop():
+        proc.terminate()
+        proc.wait(timeout=8)
+        report(browser + " exit")
+    stack.callback(stop)
     rows = until(lambda: client.call("desk_windows", pid=proc.pid)["windows"],
                  lambda rows: any("MacDesk " in w["title"] for w in rows), browser + " startup")
     row = next(w for w in rows if "MacDesk " in w["title"])
@@ -144,13 +150,22 @@ if __name__ == "__main__":
     if os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted" or os.environ.get("RUNNER_OS")!="Windows":
         raise SystemExit("Requires a disposable GitHub Windows runner.")
     installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/MacDesk/MacDesk-0.7.0.exe"
+    start = time.monotonic()
+
+    def report(stage):
+        print(f"{time.monotonic()-start:.2f}s {stage}", flush=True)
+
     with ExitStack() as stack:
         http = stack.enter_context(ThreadingHTTPServer(("127.0.0.1",0), Page))
         threading.Thread(target=http.serve_forever,daemon=True).start()
         stack.callback(http.shutdown)
-        client = stack.enter_context(server([str(installed),"--mcp"]))
-        pid = run(stack, client, "http://127.0.0.1:%d" % http.server_port)
-        print("Checking MCP shutdown with Notepad still open", flush=True)
+        with server([str(installed),"--mcp"]) as client:
+            pid = run(stack, client, "http://127.0.0.1:%d" % http.server_port)
+            report("Checking MCP shutdown with Notepad still open")
+            faulthandler.dump_traceback_later(35, exit=True)
+        report("MCP exit and end of stream")
+    report("Loopback server shutdown")
+    faulthandler.cancel_dump_traceback_later()
     # server() requires both process exit and EOF on the protocol pipe.
     result = subprocess.check_output(["tasklist", "/FI", "PID eq %d" % pid, "/FO", "CSV", "/NH"], timeout=8)
     assert b"notepad.exe" in result.lower(), result
