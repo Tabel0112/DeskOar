@@ -4,7 +4,8 @@
   <a href="README.md">English</a> ·
   <a href="https://github.com/Tabel0112/MacDesk/releases/latest">下载最新版</a> ·
   <a href="docs/tools.md">工具示例</a> ·
-  <a href="SECURITY.md">权限与隐私</a>
+  <a href="SECURITY.md">权限与隐私</a> ·
+  <a href="LICENSE">MIT 开源许可</a>
 </p>
 
 # MacDesk
@@ -13,14 +14,27 @@ MacDesk 让 Codex 等支持本机 MCP 的客户端操作已经打开的应用和
 
 > 第一次可以新建一份空白文档，然后告诉 Codex「用 MacDesk 找到空白编辑窗口，输入一次『桌面测试』，读回来确认。不要保存。如果有多个可能的窗口，先停下来。」
 
+## 可以直接这样说
+
+| 想做什么 | 给 Codex 的指令 |
+|---|---|
+| 读页面 | 「总结 Edge 里这篇文章当前能看到的内容。缺下一段的时候再往下滚。」 |
+| 看图片 | 「把页面上两张商品主图分别截出来，从光线、构图和字是否清晰这三点比较，选一张。」 |
+| 切标签页 | 「切到 Chrome 里标题有『目录』的标签页，读一下页面大标题，先别点别的。」 |
+| 切应用 | 「打开记事本，再切回刚才那个 Chrome 窗口。两个都留着。」 |
+
+只读文字时会去掉重复内容。切标签页时会跳过网页正文。看设计需要客户端和模型都能接收图片，局部截图可以只把要看的区域交给客户端。滚动和截图只在调用时执行。
+
 ## Windows 安装
 
 适用于装有 .NET Framework 4.8 的 Windows 10 或 11。只需下载一个文件。
 
-1. 在[发布页](https://github.com/Tabel0112/MacDesk/releases/tag/v0.6.0)下载 **MacDesk-Windows-0.6.0-Setup.exe**。程序未签名。可用 PowerShell 的 `Get-FileHash .\MacDesk-Windows-0.6.0-Setup.exe` 与同页的 SHA256SUMS.txt 核对。遇到安全拦截时请先确认来源，保留系统保护。
+1. 在[发布页](https://github.com/Tabel0112/MacDesk/releases/tag/v0.7.0)下载 **MacDesk-Windows-0.7.0-Setup.exe**。程序未签名。可用 PowerShell 的 `Get-FileHash .\MacDesk-Windows-0.7.0-Setup.exe` 与同页的 SHA256SUMS.txt 核对。遇到安全拦截时请先确认来源，保留系统保护。
 2. 双击打开。建议首次勾选 **仅开启 2 小时**，点 **安装并启用**。面板会把 MacDesk 加到当前用户的 Codex 配置里。
 3. 点 **自检**，等测试窗口自动填完中文并完成搜索。期间不要切换窗口。
-4. 完全退出并重新打开 Codex，新建对话，让它「用 MacDesk 检查状态」。确认版本为 **0.6.0**、`paused` 为 `false`。
+4. 完全退出并重新打开 Codex，新建对话，让它「用 MacDesk 检查状态」。确认版本为 **0.7.0**、`paused` 为 `false`。
+
+Windows 版能从常见安装位置启动 Chrome、Edge、微信、记事本、计算器、画图和文件资源管理器。其他应用可以先手动打开。切换窗口时如果任务栏闪烁，用 Alt+Tab 选中目标。多个窗口同名时先确认，避免操作错窗口。
 
 **关掉面板后，权限仍会保持。** 用完点 **立即暂停**。可以用桌面快捷方式或重新打开安装包找回控制面板。切换语言只影响本次运行，少数底层错误会保留中文。
 
@@ -33,7 +47,7 @@ MacDesk 让 Codex 等支持本机 MCP 的客户端操作已经打开的应用和
 
 ## macOS 安装
 
-Mac 版从源码构建。准备好 Xcode 命令行工具、macOS 14 或更新的 SDK、Python 3 和 Codex CLI。下载[源码压缩包](https://github.com/Tabel0112/MacDesk/archive/refs/tags/v0.6.0.zip)，解压到准备长期保留的位置。在解压后的项目目录打开终端并运行
+Mac 版从源码构建。准备好 Xcode 命令行工具、macOS 14 或更新的 SDK、Python 3 和 Codex CLI。下载[源码压缩包](https://github.com/Tabel0112/MacDesk/archive/refs/tags/v0.7.0.zip)，解压到准备长期保留的位置。在解压后的项目目录打开终端并运行
 
 ```sh
 cd macos

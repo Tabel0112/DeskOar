@@ -4,14 +4,39 @@ Ask the client to call `status` first. Read the tool schema from the running ser
 
 | Stage | Tools | Check |
 |---|---|---|
-| Choose an app | `desk_apps`, `desk_open_app`, `desk_open_url` | Confirm the app and PID. Windows launch names are limited to Notepad, Calculator, Paint, Explorer, Edge and Chrome. Other running apps can be discovered. |
+| Choose an app | `desk_apps`, `desk_open_app`, `desk_open_url` | Confirm the app and PID. Windows launch names are limited to Notepad, Calculator, Paint, Explorer, Edge, Chrome and WeChat (standard Tencent WeChat or Weixin folders). macOS uses bundle IDs. Other running apps can be discovered. |
 | Choose a window | `desk_windows`, `desk_focus` | Match the intended title and window. Relisting can invalidate previous IDs. |
 | Read it | `desk_inspect`, `desk_screenshot` | Prefer the control list. For a screenshot, check the image scale and window bounds. |
 | Use a control | `desk_action`, `desk_type`, `desk_key` | Only use listed actions. Whole-field replacement can remove existing text. Check focus before typing. |
 | Use a point | `desk_click_at`, `desk_scroll` | Use coordinates relative to the inspected window. A changed layout requires a new inspection. |
 | End or pause | `desk_release`, `desk_stop`, `desk_resume` | Release forgets handles. Stop pauses this connection. Resume cannot grant local permissions. |
 
-A snapshot identifies one inspection and expires after 120 seconds at most. Take a fresh one after each write. A read-only macOS preview with `previewNodes` bounds the tree walk, invalidates the last actionable snapshot and returns no control IDs.
+A snapshot identifies one inspection and expires after 120 seconds at most. Take a fresh one after each write. A new inspection invalidates the previous snapshot, including a read-only inspection. Use the latest window ID. Windows can include one in `desk_apps` for the active window or a single unambiguous background window. For multiple candidates, use `desk_windows` with the process ID. On macOS, always list the app’s windows.
+
+## Choosing an inspection
+
+| `desk_inspect` mode | Result | Next step |
+|---|---|---|
+| `read` | Visible accessible text in `text`, with duplicate lines removed and no snapshot | Summarize the current view or look for evidence that an action worked |
+| `tabs` | Native tabs outside the page, plus selection state when available | Use `desk_action` with `press` only if offered, then check the new page |
+| `full` (default) | Controls, available actions, geometry and a snapshot | Use one control, capture the window or send one input action |
+| `search` (Windows) | Candidate pairs for a search | Verify the intended pair before submitting |
+
+Set `limit` to bound the result. A `truncated` response may omit text or controls. For a bounded preview, supply `previewNodes` in full mode (also supported in macOS read mode). A preview does not issue action handles. Windows may retry a fast read once if a page changes mid-read while its window stays in front. It never repeats the key or click that triggered the change.
+
+A visible document can supply a sanitized URL. If `pageIdentity` is `ambiguous` or `unavailable`, do not infer an origin from the title. Canvas content, virtualized rows and some custom tabs may be missing. When browser controls are absent, check the focused window again. On macOS, `desk_focus` can request Chromium accessibility even on an already focused window.
+
+## Looking at pictures and long pages
+
+For a visual comparison, first inspect in full mode. Call `desk_screenshot` with that snapshot. To look closer, include all four bounds in window coordinates, measured from the top left.
+
+```json
+{"snapshot":"<full snapshot>","x":120,"y":90,"width":320,"height":240}
+```
+
+A pixel at `(u, v)` in the returned PNG maps to the window at `(offsetX + u × logicalWidth / width, offsetY + v × logicalHeight / height)`. Use the actual PNG dimensions, round for integer inputs and check the target before clicking. A blank or single-color crop may be rejected. Choose a wider area if safe. A text read alone cannot establish color, layout or image quality.
+
+Scroll only when more content is needed. Use a fresh full snapshot and point inside the intended scrollable pane. Positive `pixels` requests downward movement. Apps choose the actual distance. Read again and compare a visible heading or row. Stop if nothing changes or the target becomes unclear.
 
 ## Windows search
 

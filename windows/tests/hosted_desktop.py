@@ -137,6 +137,7 @@ def run(stack, c, url):
     until(notepad, lambda a: a and a["active"], "Notepad activation")
     print("PASS open Notepad and verify active window", flush=True)
     c.call("desk_release")
+    return app["pid"]
 
 
 if __name__ == "__main__":
@@ -148,4 +149,9 @@ if __name__ == "__main__":
         threading.Thread(target=http.serve_forever,daemon=True).start()
         stack.callback(http.shutdown)
         client = stack.enter_context(server([str(installed),"--mcp"]))
-        run(stack, client, "http://127.0.0.1:%d" % http.server_port)
+        pid = run(stack, client, "http://127.0.0.1:%d" % http.server_port)
+        print("Checking MCP shutdown with Notepad still open", flush=True)
+    # server() requires both process exit and EOF on the protocol pipe.
+    result = subprocess.check_output(["tasklist", "/FI", "PID eq %d" % pid, "/FO", "CSV", "/NH"], timeout=8)
+    assert b"notepad.exe" in result.lower(), result
+    print("PASS MCP disconnected while Notepad remained open", flush=True)

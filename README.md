@@ -5,7 +5,8 @@
   <a href="https://github.com/Tabel0112/MacDesk/releases/latest">Download</a> ·
   <a href="docs/tools.md">Tool guide</a> ·
   <a href="SECURITY.md">Security</a> ·
-  <a href="CONTRIBUTING.md">Build &amp; test</a>
+  <a href="CONTRIBUTING.md">Build &amp; test</a> ·
+  <a href="LICENSE">MIT</a>
 </p>
 
 # MacDesk
@@ -21,17 +22,30 @@ Use an AI client like Codex to work with the apps already open on your computer.
 | Local access | English and Chinese panel, optional two-hour access | System Settings → Privacy & Security |
 | Pause | **Pause now** in the panel | `desk_stop` for one connection, revoke Accessibility for a longer stop |
 
+## What to ask
+
+| Goal | Example prompt |
+|---|---|
+| Read a page | “Summarize the visible article in Edge. Scroll only if you need the next paragraph.” |
+| Compare designs | “Look at the two photos on this page. Crop each one and compare lighting, legibility and layout.” |
+| Switch tabs | “Switch to the Chrome tab called Catalog. Confirm the page heading before doing anything else.” |
+| Switch apps | “Open Notepad, then return to the same Chrome window. Leave both open.” |
+
+Text reads skip duplicate labels. Tab checks skip the contents of web pages. For design feedback, use a client and model that can see image results. A crop can show small details without sending a whole window to the client. Scrolling and capture run only on request.
+
 ## Windows
 
-1. On Windows 10 or 11 with .NET Framework 4.8, download **MacDesk-Windows-0.6.0-Setup.exe** from [Releases](https://github.com/Tabel0112/MacDesk/releases/tag/v0.6.0). This build is unsigned. Compare `Get-FileHash .\MacDesk-Windows-0.6.0-Setup.exe` with the published SHA-256 before running it.
+1. On Windows 10 or 11 with .NET Framework 4.8, download **MacDesk-Windows-0.7.0-Setup.exe** from [Releases](https://github.com/Tabel0112/MacDesk/releases/tag/v0.7.0). This build is unsigned. Compare `Get-FileHash .\MacDesk-Windows-0.7.0-Setup.exe` with the published SHA-256 before running it.
 2. Open the installer as your usual Windows user. For a short session, check **Limit access to 2 hours**, then choose **Install and enable**. The panel adds a managed entry to your Codex configuration. Run **Self-test** and keep the test window in focus.
-3. Restart your client, start a new chat and ask it to check MacDesk’s `status`. Confirm version **0.6.0** and `paused: false`.
+3. Restart your client, start a new chat and ask it to check MacDesk’s `status`. Confirm version **0.7.0** and `paused: false`.
+
+Windows can start Chrome, Edge, WeChat, Notepad, Calculator, Paint and Explorer from supported locations. Other apps can be selected once open. If the taskbar flashes, select the intended window with Alt+Tab. If several windows match, choose by title before continuing.
 
 Closing the panel leaves access unchanged. Choose **Pause now** when finished. To upgrade, close the previous panel and launch this installer. Choose **Upgrade and enable** if offered. Restart the client to drop its old connection. For removal, quit the client and choose **Uninstall** in the panel.
 
 ## macOS
 
-Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/MacDesk/archive/refs/tags/v0.6.0.zip), move the extracted folder to a location you intend to keep. In that folder run
+Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/MacDesk/archive/refs/tags/v0.7.0.zip), move the extracted folder to a location you intend to keep. In that folder run
 
 ```sh
 cd macos

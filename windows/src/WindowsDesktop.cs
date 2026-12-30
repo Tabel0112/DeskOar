@@ -32,6 +32,22 @@ namespace MacDesk
         [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 
+        [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int kind);
+        [DllImport("kernel32.dll")] static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+
+        // A GUI child may outlive the server. If it inherits an MCP pipe,
+        // the client cannot observe EOF even after MacDesk has exited.
+        static void KeepStdioPrivate()
+        {
+            const uint inherit=1; // HANDLE_FLAG_INHERIT
+            foreach (int kind in new[]{-10,-11,-12}) {
+                IntPtr handle=GetStdHandle(kind);
+                if (handle==IntPtr.Zero || handle==new IntPtr(-1)) continue;
+                if (!SetHandleInformation(handle,inherit,0))
+                    throw new DeskError("ACTION_UNAVAILABLE","Cannot isolate desktop launch from the MCP connection.");
+            }
+        }
+
         static bool PrivateWindow(IntPtr hwnd)
         {
             // Protect the control panel and its owned dialogs, including across server processes.
@@ -277,6 +293,7 @@ namespace MacDesk
         Map Launch(Map args, CancellationToken cancel)
         {
             var start=PrepareLaunch(args,out string app);
+            KeepStdioPrivate();
             CheckPermission(cancel);
             using (var launched = Process.Start(start)) {
                 var result = Data("launchRequested",true,"app",app,"next","Check desk_apps for the actual process and window. Use desk_windows if needed.");
