@@ -24,6 +24,8 @@ button{{display:block;width:220px;height:90px;background:#079e92;color:white;bor
 <button onclick="document.querySelector('p').textContent='Confirmed click'">Test color</button>
 <p>Waiting for click</p>
 <div>Top of page</div>
+<input type="password" autocomplete="off" aria-label="Synthetic password"
+       style="position:fixed;left:350px;top:216px;width:120px;height:36px;background:#ff8800">
 </main>
 <script>onscroll=()=>document.querySelector('div').textContent='Scrolled '+Math.round(scrollY)</script>
 """
@@ -106,7 +108,8 @@ def catalog(c, window, url):
         detail = observe("desk_action", "NL-6073", "read", **pick(filtered, "极光 600 详情"))
         assert "编号 NL-6073 · USB-C · 续航 8 小时" in detail["text"]
         elapsed.append(round(1000 * (time.perf_counter()-start)))
-        reset = c.call("desk_batch", window=window,
+        full = c.call("desk_inspect", window=window)
+        reset = c.call("desk_batch", window=window, snapshot=full["snapshot"],
                        steps=[dict(label="重置样本", action="press", waitFor="请输入商品关键词")])
         assert reset["completed"] == 1 and reset["view"]["matched"], str(reset)[:600]
     print("PASS Catalog 3 calls, warmup", elapsed[0], "samples", elapsed[1:],
@@ -157,6 +160,13 @@ def run(stack, c, url):
     area, detail = capture(snap, x=x-70, y=y-27, width=140, height=54)
     assert area["offsetX"]==x-70 and area["offsetY"]==y-27
     subprocess.run(["build/HostedPanel.exe","check-png"],input=detail,check=True,timeout=8)
+    assert full["redactedRegions"] == 1 and area["redactedRegions"] == 0
+    protected, = [r["frame"] for r in view["controls"] if r["secure"] and r["visible"]]
+    masked, crop = capture(snap, x=round(protected["x"])-16, y=round(protected["y"])-16,
+                           width=round(protected["width"])+32, height=round(protected["height"])+32)
+    assert masked["redactedRegions"] == 1
+    subprocess.run(["build/HostedPanel.exe", "check-mask"], input=crop, check=True, timeout=8)
+    print("PASS protected field blacked out, neighboring pixels and disjoint crop preserved", flush=True)
     c.call("desk_screenshot","INVALID_ARGUMENT",snapshot=snap,x=65535,y=0,width=10,height=10)
     clicked = c.call("desk_click_at", snapshot=snap, x=x, y=y, after="rows", waitFor="Confirmed click")
     assert clicked.get("matched") and "snapshot" not in clicked["view"], clicked

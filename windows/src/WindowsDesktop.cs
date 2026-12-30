@@ -170,12 +170,13 @@ namespace DeskOar
                         windows.Clear();
                         return ListWindows((int)args["pid"], cancel);
                     case "desk_focus": case "desk_inspect": case "desk_batch": case "desk_search" when args.ContainsKey("window"):
+                        var prior=latest;
                         latest = null;
                         if (!windows.TryGetValue((string)args["window"], out Window w))
                             throw new DeskError("STALE_WINDOW", "List windows again.");
                         CheckPermission(cancel);
                         if (name == "desk_focus") return After(w,Focus(w,cancel),args,cancel);
-                        if (name == "desk_batch") return Batch(w,args,cancel);
+                        if (name == "desk_batch") return Batch(w,prior,args,cancel);
                         return name=="desk_search" ? AutoSearch(w,args,cancel) : Observe(w,args,cancel);
                 }
                 var s = latest;
@@ -483,7 +484,7 @@ namespace DeskOar
             return n;
         }
 
-        Map Inspect(Window w, Map args, CancellationToken cancel, Action<Snapshot> check=null)
+        Map Inspect(Window w, Map args, CancellationToken cancel, out Snapshot observed)
         {
             if (!w.Front) throw new DeskError("FOCUS_CHANGED","Prompt the user to switch to this specific window during desk_focus, then inspect again.");
             string mode=args.ContainsKey("mode") ? (string)args["mode"] : "full";
@@ -492,13 +493,13 @@ namespace DeskOar
                 // The renderer may replace the document during a tab transition.
                 // Discard the entire partial read and retry only a cheap, read-only query.
                 var clock=Stopwatch.StartNew();
-                try { return CompactInspect(w,mode,limit,cancel,check); }
+                try { return CompactInspect(w,mode,limit,cancel,out observed); }
                 catch (DeskError error) when (mode=="read" && clock.ElapsedMilliseconds<800 &&
                     (error.Code=="STALE_WINDOW" || error.Code=="TARGET_CHANGED") && w.Front) {
                     cancel.WaitHandle.WaitOne(100);
                     CheckPermission(cancel);
                     if (!w.Front) throw;
-                    var fresh=CompactInspect(w,mode,limit,cancel,check);
+                    var fresh=CompactInspect(w,mode,limit,cancel,out observed);
                     fresh["retried"]=true;
                     fresh["elapsedMs"]=clock.ElapsedMilliseconds;
                     return fresh;
@@ -585,7 +586,7 @@ namespace DeskOar
                 rows.Add(row);
             }
             Validate(s,cancel);
-            check?.Invoke(s);
+            observed=s;
             var pairs=s.Search.Pairs.Where(pair=>ids.ContainsKey(pair.Key) && ids.ContainsKey(pair.Value))
                 .Select(pair=>Data("field",ids[pair.Key],"button",ids[pair.Value])).ToArray();
             var result = Data("mode",searchOnly ? "search" : "full","searchPairs",pairs,

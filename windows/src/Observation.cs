@@ -30,7 +30,9 @@ namespace DeskOar
             while (true) {
                 CheckPermission(cancel);
                 latest=null;
-                var view=Inspect(w,request,cancel,check);
+                var view=Inspect(w,request,cancel,out var observed);
+                // Never retry a context mismatch as a transient renderer change.
+                check?.Invoke(observed);
                 CheckPermission(cancel);
                 if (needle==null) return view;
                 bool matched=Matches(view,needle);
@@ -74,23 +76,36 @@ namespace DeskOar
                     first.Pages[0].Value!=now.Pages[0].Value))) throw Changed();
         }
 
-        Map Batch(Window w,Map args,CancellationToken cancel)
+        static DeskError BatchSnapshot() => new DeskError("STALE_SNAPSHOT",
+            "Supply the latest full snapshot of this window for a web batch.");
+
+        Map Batch(Window w,Snapshot prior,Map args,CancellationToken cancel)
         {
             int completed=0;
             Snapshot first=null;
             var result=Data("window",w.Id,"accepted",false);
             Action<Snapshot> check=s=>CheckContext(first,s,cancel);
             try {
-                if (w.ListedAge.Elapsed.TotalSeconds>=120 || w.ListedTitle!=w.Title)
+                // A window ID cannot distinguish two tabs with the same title.
+                // Validate the exact inspected page, even before the first step.
+                if (args.TryGetValue("snapshot",out object idArg)) {
+                    if (prior==null || prior.Id!=(string)idArg || prior.Window!=w || prior.TabsOnly ||
+                        prior.SearchOnly || prior.Incomplete || prior.Age.Elapsed.TotalSeconds>=120)
+                        throw BatchSnapshot();
+                    Validate(prior,cancel);
+                    if (prior.Pages.Count>1 || (prior.Pages.Count==1 &&
+                        Protocol.SearchOrigin(prior.Pages[0].Value)==null)) throw Changed();
+                    first=prior;
+                } else if (w.ListedAge.Elapsed.TotalSeconds>=120 || w.ListedTitle!=w.Title)
                     throw new DeskError("STALE_WINDOW","List the intended window again.");
                 var steps=(System.Collections.IList)args["steps"];
                 foreach (Map step in steps) {
                     CheckPermission(cancel);
                     result.Remove("view");
-                    var view=Inspect(w,Data("mode","full","limit",500),cancel);
-                    var s=latest;
+                    var view=Inspect(w,Data("mode","full","limit",500),cancel,out var s);
                     latest=null;
-                    if ((bool)view["traversalTruncated"] || s.Title!=w.ListedTitle ||
+                    if (first==null && s.Pages.Count>0) throw BatchSnapshot();
+                    if ((bool)view["traversalTruncated"] || s.Title!=(first?.Title ?? w.ListedTitle) ||
                         s.Pages.Count>1 || (s.Pages.Count==1 && Protocol.SearchOrigin(s.Pages[0].Value)==null))
                         throw Changed();
                     if (first==null) first=s;
@@ -127,7 +142,8 @@ namespace DeskOar
             } catch (Exception e) {
                 result["code"]=FailureCode(e);
                 result["outcome"]=(e as DeskError)?.Outcome=="unknown" ? "unknown" : completed==0 ? "failed" : "partial";
-                result["message"]="Batch stopped. Inspect the intended window before continuing. Do not replay steps.";
+                result["message"]=(e as DeskError)?.Code=="STALE_SNAPSHOT" ? e.Message :
+                    "Batch stopped. Inspect the intended window before continuing. Do not replay steps.";
                 if (first!=null && !result.ContainsKey("view") && !cancel.IsCancellationRequested) {
                     try { result["view"]=Observe(w,Data("mode","read"),cancel,check); }
                     catch (Exception error) { result["observationError"]=FailureCode(error); }

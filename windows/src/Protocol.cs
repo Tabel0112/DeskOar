@@ -133,9 +133,9 @@ namespace DeskOar
                     ["expectedOrigin"]=Text(1,1024),["expectedPrevious"]=Text(1,256),
                     ["submit"]=Default(Choice("button","enter","live"),"button") },
                     "window","snapshot","field","button","expectedOrigin","expectedPrevious","submit");
-            yield return new Tool("desk_batch","Run 1-5 authorized steps on the same focused window and page. Each requires one exact visible label for its action. setValue only fills an empty field. Optional waitFor checks text after each step. Check completed, code and final read view. Never replay a partial batch.",false,
-                new Map { ["window"]=Text(), ["steps"]=new Map { ["type"]="array", ["minItems"]=1, ["maxItems"]=5,
-                    ["items"]=Step.Schema["inputSchema"] } });
+            yield return new Tool("desk_batch","Run 1-5 authorized steps on the same focused window and page. Supply the latest full snapshot for web pages. Optional for native windows. Each requires one exact visible label for its action. setValue only fills an empty field. Optional waitFor checks text after each step. Check completed, code and final read view. Never replay a partial batch.",false,
+                new Map { ["window"]=Text(), ["snapshot"]=Text(), ["steps"]=new Map { ["type"]="array", ["minItems"]=1, ["maxItems"]=5,
+                    ["items"]=Step.Schema["inputSchema"] } },"snapshot");
             yield return new Tool("desk_windows", "List windows for a process. Replaces previous window IDs and snapshots.", true,
                 new Map { ["pid"] = Number(1, int.MaxValue) });
             yield return new Tool("desk_focus", "Only for an unfocused window. Tell the user beforehand to select that window via Alt+Tab if it flashes. Waits up to 15s for manual activation. Do not retry automatically on FOCUS_TIMEOUT. Inspect after success.", false,

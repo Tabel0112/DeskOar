@@ -41,6 +41,20 @@ static class HostedPanel
     static int Main(string[] args) {
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
             Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows") return 2;
+        if (args.Length==1 && args[0]=="check-mask") {
+            using (var stream=Console.OpenStandardInput())
+            using (var bmp=new System.Drawing.Bitmap(stream)) {
+                if (bmp.Width<56 || bmp.Height<48) throw new Exception("Missing field");
+                for (int y=18; y<bmp.Height-18; y++)
+                    for (int x=18; x<bmp.Width-18; x++) {
+                        var pixel=bmp.GetPixel(x,y);
+                        if (pixel.A!=255 || pixel.R+pixel.G+pixel.B!=0)
+                            throw new Exception("Exposed protected pixels");
+                    }
+                if (bmp.GetPixel(4,4).R<200) throw new Exception("Missing page margin");
+                return 0;
+            }
+        }
         if (args.Length==1 && args[0]=="check-png") {
             using (var stream=Console.OpenStandardInput())
             using (var bmp=new System.Drawing.Bitmap(stream)) {

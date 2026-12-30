@@ -19,17 +19,17 @@ namespace DeskOar
                 window.Title!=window.ListedTitle)
                 throw new DeskError("STALE_WINDOW","List the intended window again or inspect and choose a pair.");
             bool button=(string)args["submit"]=="button";
-            var view=Inspect(window,Data("mode","search","requireComplete",true,"fieldOnly",!button),cancel);
+            var view=Inspect(window,Data("mode","search","requireComplete",true,"fieldOnly",!button),cancel,out var snapshot);
             CheckPermission(cancel);
-            if (latest.Title!=window.ListedTitle) { latest=null; throw Changed(); }
+            if (snapshot.Title!=window.ListedTitle) { latest=null; throw Changed(); }
             var pairs=(Map[])view["searchPairs"];
             bool unique=pairs.Length==1 && !(bool)view["searchAmbiguous"];
-            var field=unique ? latest.Controls[(string)pairs[0]["field"]] : null;
+            var field=unique ? snapshot.Controls[(string)pairs[0]["field"]] : null;
             if (!button) {
-                field=latest.Search.OnlyField;
+                field=snapshot.Search.OnlyField;
                 unique=field!=null && !(bool)view["traversalTruncated"] &&
-                    (field.Web ? latest.Pages.Count==1 && latest.Pages[0]==Ancestors(field).First(n=>n.Role==ControlType.Document)
-                        && FieldOrigin(field)!=null : latest.Pages.Count==0);
+                    (field.Web ? snapshot.Pages.Count==1 && snapshot.Pages[0]==Ancestors(field).First(n=>n.Role==ControlType.Document)
+                        && FieldOrigin(field)!=null : snapshot.Pages.Count==0);
             }
             string initial=field?.Value;
             // Different tabs can share a title. Bind the caller's intended origin
@@ -57,7 +57,6 @@ namespace DeskOar
                 }
                 return view;
             }
-            var snapshot=latest;
             latest=null;
             var chosen=new Map(args) { ["field"]=snapshot.Controls.Single(pair=>pair.Value==field).Key };
             if (pairs.Length==1) chosen["button"]=pairs[0]["button"];

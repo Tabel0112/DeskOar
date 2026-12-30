@@ -83,6 +83,7 @@ class InvokePattern {
         string title=Fixture.field.value.Value+" 观测指南";
         var doc=Fixture.doc;
         switch(Fixture.mode) {
+            case "titleAfter": doc.value.Value="https://example.invalid/after"; goto case "result";
             case "result": doc.Add(ControlType.Hyperlink,title); break;
             case "native": doc.Add(ControlType.ListItem,title); break;
             case "replaced": doc.IsOffscreen=true; break;
@@ -190,6 +191,7 @@ class Fixture:IDesktop {
             result["enters"]=enters; result["invokes"]=invokes; result["fallbacks"]=fallbacks;
             result["selections"]=selections; result["valueRequests"]=valueRequests;
         }
+        if(name=="desk_inspect" && mode=="beforeCapture") field.IsPassword=true;
         if(name=="desk_inspect" && mode=="changed") field.value.Value="user draft";
         if(name=="desk_inspect" && mode=="tabSelected") tab.selected=true;
         if(name=="desk_inspect" && mode=="tabChanged") tab.Name="different";
@@ -219,6 +221,10 @@ class Fixture:IDesktop {
             var secure=doc.Add(ControlType.Pane,"secret pane");
             secure.IsPassword=true;
             secure.Add(ControlType.Text,"secret protected");
+        }
+        if(mode=="wideRow"){
+            for(int i=0;i<4;i++) doc.Add(ControlType.Text,new string('a',500));
+            return;
         }
         if(mode=="rows"){
             doc.Add(ControlType.Text,"$20").BoundingRectangle=new Rect{X=250,Y=40};
@@ -286,7 +292,9 @@ class Fixture:IDesktop {
 internal sealed partial class WindowsDesktop:IDesktop {
     class Window {
         public bool Front=>Fixture.front && GetForegroundWindow()==Handle;
-        public string Title=>Fixture.mode=="transition" && ++Fixture.titleReads>1 ? "New tab" : Fixture.mode=="switched" ? "另一个标签页" : "模拟网页";
+        public string Title=>(Fixture.mode=="transition" && ++Fixture.titleReads>1) ||
+            (Fixture.mode=="titleAfter" && Fixture.invokes>0) ? "New tab" :
+            Fixture.mode=="switched" ? "另一个标签页" : "模拟网页";
         public string ListedTitle="模拟网页";
         public Stopwatch ListedAge=Stopwatch.StartNew();
         public int Thread=1;
@@ -634,9 +642,14 @@ def check_observation(command):
     print("PASS delayed refresh, origin and document isolation, stale navigation, loading and one-shot dispatch")
 
 def check_rows_and_capture(command):
+    with session(command,"wideRow") as c:
+        d=c.call("desk_inspect",window="w",mode="rows",limit=1)
+        assert d["truncated"] and len(d["rows"][0])==1024
     with session(command, "rows") as c:
         view = c.call("desk_inspect", window="w", mode="rows", waitFor="PACKAGE | $20", waitMs=0)
         assert view["matched"] and view["rows"] == ["Package | $10", "Package | $20"], view
+        one=c.call("desk_inspect",window="w",mode="rows",waitFor="Package | $10",limit=1,waitMs=0)
+        assert one["rows"]==["Package | $10"] and one["matched"] and one["truncated"]
         assert not {"controls", "snapshot", "id"} & view.keys() and "secret" not in str(view)
         assert c.call("status")["valueRequests"] == 0
         read = c.call("desk_inspect", window="w", mode="read", waitFor="secret", waitMs=0)
@@ -648,13 +661,21 @@ def check_rows_and_capture(command):
         assert masks() == [[11,15,62,46]]
         assert masks(x=0,y=0,width=40,height=45) == [[11,15,40,45]]
         assert masks(x=62,y=15,width=50,height=40) == []
-    for scenario in ("noBounds","duringCapture","newSecret","dense"):
+    for scenario in ("noBounds","beforeCapture","duringCapture","newSecret","dense"):
         with session(command, scenario) as c:
             snapshot = inspect(c, "full")["snapshot"]
             c.call("desk_screenshot","CAPTURE_UNAVAILABLE",snapshot=snapshot)
     print("PASS spatial rows, repeated labels, clipped masks, changed and uncertain capture protection")
 
 def check_after(command):
+    with session(command,"titleAfter") as c:
+        view=inspect(c,"full")
+        result=c.call("desk_action",snapshot=view["snapshot"],id=view["searchPairs"][0]["button"],
+                      action="press",after="read",waitFor="观测指南",waitMs=0)
+        assert result["matched"] and result["view"]["title"]=="New tab"
+        assert result["view"]["url"]==ORIGIN+"/after"
+        submit(c,error="STALE_WINDOW")
+        counts(c,0,1)
     with session(command,"delayed") as c:
         d=submit(c,after="rows",waitFor="观测指南",wait=1200)
         assert d["matched"] and any("观测指南" in row for row in d["view"]["rows"])
@@ -719,10 +740,30 @@ def check_batch(command):
     fill=dict(action="setValue",label="搜索框",text=QUERY)
     press=dict(action="press",label="搜索")
     focus=dict(action="focus",label="搜索框")
-    with session(command,"result") as c:
-        c.call("desk_batch","INVALID_ARGUMENT",window="w",steps=[fill,dict(press,extra=1)])
+    with session(command,"native") as c:
+        d=c.call("desk_batch",window="w",steps=[dict(action="press",label="Find")])
+        assert d["completed"]==1
+        counts(c,0,1)
+    with session(command,"plain") as c:
+        c.call("desk_batch","STALE_SNAPSHOT",window="w",steps=[press])
+        for mode in ("tabs","search"):
+            snap=c.call("desk_inspect",window="w",mode=mode)["snapshot"]
+            c.call("desk_batch","STALE_SNAPSHOT",window="w",snapshot=snap,steps=[press])
+        stale=inspect(c,"full")["snapshot"]
+        inspect(c,"full")
+        c.call("desk_batch","STALE_SNAPSHOT",window="w",snapshot=stale,steps=[press])
         counts(c,0,0)
-        d=c.call("desk_batch",window="w",steps=[focus,fill,dict(press,waitFor="观测指南")])
+    with session(command,"stalePage") as c:
+        snap=inspect(c,"full")["snapshot"]
+        d=c.call("desk_batch","TARGET_CHANGED",window="w",snapshot=snap,steps=[fill,press])
+        assert d["completed"]==0 and "view" not in d
+        c.call("desk_batch","STALE_SNAPSHOT",window="w",snapshot=snap,steps=[fill,press])
+        counts(c,0,0)
+    with session(command,"result") as c:
+        snap=inspect(c,"full")["snapshot"]
+        c.call("desk_batch","INVALID_ARGUMENT",window="w",snapshot=snap,steps=[fill,dict(press,extra=1)])
+        counts(c,0,0)
+        d=c.call("desk_batch",window="w",snapshot=snap,steps=[focus,fill,dict(press,waitFor="观测指南")])
         assert d["accepted"] and d["completed"]==3 and d["view"]["matched"] and "snapshot" not in d["view"]
         counts(c,1,1)
     cases=[
@@ -736,7 +777,8 @@ def check_batch(command):
     ]
     for scenario,steps,code,done,writes,invokes in cases:
         with session(command,scenario) as c:
-            d=c.call("desk_batch",code,window="w",steps=steps)
+            snap=inspect(c,"full")["snapshot"]
+            d=c.call("desk_batch",code,window="w",snapshot=snap,steps=steps)
             assert not d["accepted"] and d["completed"]==done and "secret" not in str(d)
             if done: assert d["outcome"]=="partial"
             if scenario=="unknown": assert d["outcome"]=="unknown"

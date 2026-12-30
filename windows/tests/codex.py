@@ -68,7 +68,8 @@ with tempfile.TemporaryDirectory(prefix="deskoar-codex-") as profile:
             assert result["items"]==["星空 观测指南"]
             rows=call("desk_inspect",window=app["window"],mode="rows",waitFor="观测指南",waitMs=0)
             assert rows["matched"] and "snapshot" not in rows
-            batch=call("desk_batch",window=app["window"],steps=[dict(action="focus",label="搜索框")])
+            snapshot=call("desk_inspect",window=app["window"],mode="full")["snapshot"]
+            batch=call("desk_batch",window=app["window"],snapshot=snapshot,steps=[dict(action="focus",label="搜索框")])
             assert batch["accepted"] and batch["completed"]==1
             stats=call("status")
             assert stats["writes"]==stats["invokes"]==1 and stats["fallbacks"]==0

@@ -25,7 +25,7 @@ namespace DeskOar
 
         // Compare vertical centers, with a tolerance tied to the smaller
         // item's height so a tall heading cannot merge several adjacent lines.
-        static string[] Rows(List<Node> nodes)
+        static string[] Rows(List<Node> nodes,int limit,ref bool clipped)
         {
             double Center(Node n) => n.Frame.Top+n.Frame.Height/2;
             var rows=new List<List<Node>>();
@@ -35,12 +35,16 @@ namespace DeskOar
                     rows.Add(new List<Node>());
                 rows.Last().Add(n);
             }
-            return rows.Select(row=>string.Join(" | ",row.OrderBy(n=>n.Frame.Left).Select(n=>n.Label))).ToArray();
+            // A limit counts complete visual rows, never individual cells.
+            var lines=rows.Take(limit).Select(row=>
+                string.Join(" | ",row.OrderBy(n=>n.Frame.Left).Select(n=>n.Label))).ToArray();
+            clipped |= rows.Count>limit || lines.Any(line=>line.Length>1024);
+            return lines.Select(line=>Clip(line,1024)).ToArray();
         }
 
         // Read UIA names only. Prefer visible page content over browser toolbars.
         // A tabs snapshot omits page descendants and cannot authorize pixel input.
-        Map CompactInspect(Window w,string mode,int limit,CancellationToken cancel,Action<Snapshot> check)
+        Map CompactInspect(Window w,string mode,int limit,CancellationToken cancel,out Snapshot observed)
         {
             bool tabs=mode=="tabs", rows=mode=="rows";
             var cells=new List<Node>();
@@ -101,7 +105,7 @@ namespace DeskOar
                         string value=PublicText(n.Label.Trim());
                         string line=Clip(value,512);
                         if (line.Length==0 || (!rows && !seen.Add(line))) continue;
-                        if ((rows ? cells.Count : text.Count)>=limit) {
+                        if (!rows && text.Count>=limit) {
                             // Keep looking past the first toolbar for a document.
                             if (n.Web || visited>=360) { partial=stop=true; break; }
                             clipped=true;
@@ -115,7 +119,8 @@ namespace DeskOar
                   catch (InvalidOperationException) { partial=true; }
             }
             Validate(s,cancel);
-            check?.Invoke(s);
+            observed=s;
+            var lines=rows ? Rows(cells,limit,ref clipped) : null;
             var result=Data("mode",mode,"window",w.Id,"pid",w.Pid,"title",Clip(PublicText(s.Title),512),
                 "visitedNodes",visited,"elapsedMs",s.Age.ElapsedMilliseconds,
                 "traversalTruncated",partial,"truncated",partial || clipped);
@@ -126,7 +131,7 @@ namespace DeskOar
                 result["controls"]=controls;
                 result["snapshot"]=s.Id;
                 latest=s;
-            } else if (rows) result["rows"]=Rows(cells);
+            } else if (rows) result["rows"]=lines;
             else result["text"]=text;
             return result;
         }
