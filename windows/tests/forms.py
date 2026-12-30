@@ -570,6 +570,11 @@ def check_actions(command):
     print("PASS exact previous value, stale input, changed controls, partial and unknown outcomes")
 
 def check_observation(command):
+    # 120ms allows the first scan, but not an 80ms sleep plus a new scan.
+    with session(command, "loading") as c:
+        d=submit(c, wait=120)
+        assert d["resultState"]=="loading" and not d["observationTruncated"], d
+        counts(c,1,1)
     scenarios = {
         "native": "matches_visible", "replaced": "matches_visible",
         "result": "matches_visible", "delayed": "matches_visible", "sameOrigin": "matches_visible",

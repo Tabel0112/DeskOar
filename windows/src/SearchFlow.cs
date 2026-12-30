@@ -153,7 +153,9 @@ namespace MacDesk
                 string expected=field.Web ? FieldOrigin(field) : null;
                 string query=((string)args["query"]).Trim();
                 var old=new HashSet<string>(before.Layout.Select(n=>(n.Label ?? "").Trim()),StringComparer.OrdinalIgnoreCase);
-                for (int pass=0; clock.ElapsedMilliseconds<budget; pass++) {
+                long scanAllowance=0;
+                for (int pass=0; clock.ElapsedMilliseconds+scanAllowance<budget; pass++) {
+                    long started=clock.ElapsedMilliseconds;
                     CheckPermission(cancel);
                     if (!before.Window.Front) { result["resultState"]="unconfirmed"; break; }
                     var labels=ReadMatches(before,expected,query,old,clock,budget,cancel,out bool partialScan,out bool loading);
@@ -171,8 +173,13 @@ namespace MacDesk
                         result["next"]="Visible matching labels only. Inspect the returned window to verify details. Never repeat automatically.";
                         break;
                     }
-                    int left=budget-(int)clock.ElapsedMilliseconds;
-                    if (left>0) cancel.WaitHandle.WaitOne(Math.Min(left,Math.Min(400,80+pass*80)));
+                    // Do not sleep to the deadline or start a scan with only a
+                    // few milliseconds left. Keep the last completed observation.
+                    int delay=Math.Min(400,80+pass*80);
+                    long now=clock.ElapsedMilliseconds;
+                    scanAllowance=Math.Max(65L,now-started);
+                    if (now+delay+scanAllowance>=budget) break;
+                    cancel.WaitHandle.WaitOne(delay);
                 }
             } catch (Exception) {
                 // The action already ran. A failed read must not imply a safe retry.
