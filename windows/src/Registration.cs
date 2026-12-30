@@ -103,9 +103,13 @@ namespace DeskOar
             return Edit(contents,false) != contents;
         }
 
+        // The shared install directory still contains "MacDesk" even for DeskOar.
+        internal static bool IsMacDesk(string path) =>
+            Path.GetFileName(path.Replace('\\','/')).StartsWith("MacDesk",StringComparison.OrdinalIgnoreCase);
+
         string SwitchCommand(string original, string legacyExe)
         {
-            var legacy = new Registration(Config, legacyExe, legacy:true);
+            var legacy = new Registration(Config, legacyExe, legacy:IsMacDesk(legacyExe));
             string rest = legacy.Edit(original,false);
             if (rest == original) throw Conflict();
             int start=original.IndexOf(legacy.Begin,StringComparison.Ordinal);
@@ -122,13 +126,20 @@ namespace DeskOar
         {
             if (!File.Exists(Config) || (File.GetAttributes(Config)&FileAttributes.ReparsePoint) != 0) return false;
             var original = Utf8.GetString(File.ReadAllBytes(Config));
-            var legacy = new Registration(Config,legacyExe,legacy:true);
+            var legacy = new Registration(Config,legacyExe,legacy:IsMacDesk(legacyExe));
             if (!original.Contains(legacy.Begin) || !original.Contains(legacy.Command())) return false;
             try { return SwitchCommand(original,legacyExe) != original; }
             catch (InvalidDataException) { return false; }
         }
 
         public void Migrate(string legacyExe) => Update(text=>SwitchCommand(text,legacyExe));
+
+        // A changed DeskOar registration has the same markers as a current
+        // installation. Reject it before copying, then validate again in Apply.
+        public void CheckInstall()
+        {
+            if (File.Exists(Config)) Edit(Utf8.GetString(File.ReadAllBytes(Config)),true);
+        }
 
         public void Apply(bool install)
         {

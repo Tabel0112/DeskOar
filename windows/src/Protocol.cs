@@ -49,9 +49,9 @@ namespace DeskOar
 
     internal sealed class Protocol
     {
-        internal const string Version = "0.7.1";
+        internal const string Version = "0.8.0";
         static readonly string[] Versions = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" };
-        const string Instructions = "Use authorized targets only. Stop on human verification. Use desk_apps for window IDs. For text use desk_inspect mode=read. For appearance inspect in full mode then request desk_screenshot. " +
+        const string Instructions = "Use authorized targets only. Stop on human verification. Use desk_apps for window IDs. Use desk_inspect mode=read for text or rows for repeated labels. Request after=read and waitFor on actions to observe without repeating. For appearance inspect in full mode then request desk_screenshot. " +
             "For a focused native form use desk_search(window,query). For web forms include the authorized expectedOrigin or inspect first. " +
             "Use returned searchPairs when selection is required. Never re-submit just to wait. Inspect the window to verify results. " +
             "List apps and windows for other tasks. If focused, inspect directly. Otherwise first tell the user to switch to the target during desk_focus if it flashes, without replying. Use a fresh snapshot per action. " +
@@ -114,6 +114,10 @@ namespace DeskOar
             return u.GetLeftPart(UriPartial.Authority);
         }
 
+        static readonly Tool Step = new Tool("batch_step","",false,
+            new Map { ["action"]=Choice("press","focus","setValue"), ["label"]=Text(1,256),
+                ["text"]=Text(1,512), ["waitFor"]=Text(1,256) }, "text","waitFor");
+
         static IEnumerable<Tool> Registry()
         {
             var keys = "abcdefghijklmnopqrstuvwxyz0123456789".Select(c => c.ToString()).Concat(
@@ -124,20 +128,24 @@ namespace DeskOar
                 new Map { ["app"] = Choice("notepad", "calculator", "paint", "explorer", "edge", "chrome", "wechat") });
             yield return new Tool("desk_open_url", "Open an authorized HTTP(S) URL. Verify the page separately.", false,
                 new Map { ["url"] = Text(1, 8192), ["browser"] = Default(Choice("default", "chrome", "edge"), "default") }, "browser");
-            yield return new Tool("desk_search", "Search a focused form. Provide query and either window (automatic unique pair) OR snapshot + field + button IDs from searchPairs. With window, provide expectedOrigin for web forms (e.g. https://example.org) and omit it for native forms. Check the field origin before selecting a pair. To replace a prior search supply exact expectedPrevious only with authorization. Reads back then submits once and observes briefly. waitMs=0 skips observation. If accepted=false choose a pair or inspect; never replay a submission.", false,
+            yield return new Tool("desk_search", "Search one labeled field by window. Supply expectedOrigin for web only. submit=button uses a unique pair, enter focuses and sends Enter once, live writes without submission. Alternatively pass snapshot + field + button from searchPairs for button mode. Replace prior text only with authorized exact expectedPrevious. Default observation waits up to 1400ms for matching labels (0 skips). after requests a fresh view instead. Never resubmit to wait.", false,
                 new Map { ["window"]=Text(),["snapshot"]=Text(), ["field"]=Text(), ["button"]=Text(), ["query"]=Text(1,256),
-                    ["expectedOrigin"]=Text(1,1024),["expectedPrevious"]=Text(1,256),["waitMs"]=Default(Number(0,5000),1400) },
-                    "window","snapshot","field","button","expectedOrigin","expectedPrevious","waitMs");
+                    ["expectedOrigin"]=Text(1,1024),["expectedPrevious"]=Text(1,256),
+                    ["submit"]=Default(Choice("button","enter","live"),"button") },
+                    "window","snapshot","field","button","expectedOrigin","expectedPrevious","submit");
+            yield return new Tool("desk_batch","Run 1-5 authorized steps on the same focused window and page. Each requires one exact visible label for its action. setValue only fills an empty field. Optional waitFor checks text after each step. Check completed, code and final read view. Never replay a partial batch.",false,
+                new Map { ["window"]=Text(), ["steps"]=new Map { ["type"]="array", ["minItems"]=1, ["maxItems"]=5,
+                    ["items"]=Step.Schema["inputSchema"] } });
             yield return new Tool("desk_windows", "List windows for a process. Replaces previous window IDs and snapshots.", true,
                 new Map { ["pid"] = Number(1, int.MaxValue) });
             yield return new Tool("desk_focus", "Only for an unfocused window. Tell the user beforehand to select that window via Alt+Tab if it flashes. Waits up to 15s for manual activation. Do not retry automatically on FOCUS_TIMEOUT. Inspect after success.", false,
                 new Map { ["window"] = Text() });
-            yield return new Tool("desk_inspect", "Inspect a focused window. read returns visible text without handles. tabs lists tab controls for press only. search returns pairs for desk_search. full supports all actions. previewNodes in full gives a read-only preview. Reinspect after an action.", true,
+            yield return new Tool("desk_inspect", "Inspect a focused window. read deduplicates visible text. rows groups labels by position and preserves repeats. Both omit handles. waitFor checks visible text or labels, waitMs bounds polling (0 reads once). tabs lists tab controls for press only. search returns pairs for desk_search. full supports all actions. previewNodes in full gives a read-only preview. Reinspect after an action.", true,
                 new Map { ["window"] = Text(), ["limit"] = Default(Number(1, 500), 180), ["previewNodes"] = Number(1, 1500),
-                    ["mode"]=Default(Choice("full","search","read","tabs"),"full") }, "limit", "previewNodes","mode");
+                    ["mode"]=Default(Choice("full","search","read","rows","tabs"),"full") }, "limit", "previewNodes","mode");
             yield return new Tool("desk_action", "Use a listed control action. Only setValue requires text and replaces the whole value. Inspect to verify.", false,
                 new Map { ["snapshot"] = Text(), ["id"] = Text(), ["action"] = Choice("press", "focus", "setValue"), ["text"] = Text(0, 8192) }, "text");
-            yield return new Tool("desk_screenshot", "PNG of the inspected window or a region. Supply all of x,y,width,height in window units for detail. Scale image coordinates to logicalWidth/Height then add offsetX/Y before clicking.", true,
+            yield return new Tool("desk_screenshot", "PNG of the inspected window or a region. Known protected fields are masked. Uncertain protection can block capture. Supply all of x,y,width,height in window units for detail. Scale image coordinates to logicalWidth/Height then add offsetX/Y before clicking.", true,
                 new Map { ["snapshot"]=Text(), ["x"]=Number(0,65535), ["y"]=Number(0,65535),
                     ["width"]=Number(1,65535), ["height"]=Number(1,65535) }, "x","y","width","height");
             yield return new Tool("desk_click_at", "Click relative to the top left of the window. Verify the target visually before clicking.", false,
@@ -147,7 +155,7 @@ namespace DeskOar
                 new Map { ["snapshot"] = Text(), ["x"] = Number(0, 65535), ["y"] = Number(0, 65535), ["pixels"] = Number(-4096, 4096) });
             yield return new Tool("desk_type", "Send single-line Unicode text to the focused editable input. Never enter secrets. Inspect before retrying partial input.", false,
                 new Map { ["snapshot"] = Text(), ["text"] = Text(1, 512) });
-            yield return new Tool("desk_key", "Send one key. Join unique modifiers ctrl, alt, shift with +. Shortcuts and Enter can submit data.", false,
+            yield return new Tool("desk_key", "Send one key. Join unique modifiers ctrl, alt, shift with +. Alt+Left or Alt+Right can navigate browser history. Shortcuts and Enter can submit data.", false,
                 new Map { ["snapshot"] = Text(), ["key"] = Choice(keys.ToArray()), ["modifiers"] = Text(1, 32) }, "modifiers");
             yield return new Tool("desk_release", "Forget desktop handles without closing applications or tabs.", false);
             yield return new Tool("desk_stop", "Cancel active and queued work on this connection, invalidate handles and pause. Cannot undo sent events.", false);
@@ -169,6 +177,15 @@ namespace DeskOar
                 ReadOnly = readOnly;
                 fields = properties ?? new Map();
                 required = fields.Keys.Except(optional).ToArray();
+                bool after=new[]{"desk_action","desk_key","desk_click_at","desk_scroll","desk_type","desk_focus","desk_search"}.Contains(name);
+                if (after) {
+                    fields["after"]=Choice("read","full","rows","tabs");
+                    description+=" Optional after returns a fresh view. Add waitFor to poll visible text or labels up to waitMs. Never repeat on observationError.";
+                }
+                if (after || name=="desk_inspect") {
+                    fields["waitFor"]=Text(1,256);
+                    fields["waitMs"]=Number(0,5000);
+                }
                 Schema = new Map {
                     ["name"] = Name, ["description"] = description,
                     ["inputSchema"] = new Map { ["type"] = "object", ["properties"] = fields,
@@ -206,6 +223,15 @@ namespace DeskOar
                         continue;
                     }
                     object value = args[key];
+                    if (key=="steps") {
+                        if (!(value is System.Collections.IList list) || list.Count<(int)field["minItems"] ||
+                            list.Count>(int)field["maxItems"]) throw new DeskError("INVALID_ARGUMENT","Supply 1-5 steps.");
+                        foreach (object item in list) {
+                            if (!(item is Map step)) throw new DeskError("INVALID_ARGUMENT","Each step must be an object.");
+                            Step.Check(step);
+                        }
+                        continue;
+                    }
                     if ((string)field["type"] == "integer")
                     {
                         if (value is int || value is long || value is decimal || value is double)
@@ -223,9 +249,23 @@ namespace DeskOar
                     throw new DeskError("INVALID_ARGUMENT", "Invalid " + key + ". Check tools/list.");
                 }
 
+                foreach (var key in new[]{"waitFor","label","text"}) {
+                    if (!args.ContainsKey(key) || (key=="text" && Name!="batch_step")) continue;
+                    string text=(string)args[key];
+                    if (string.IsNullOrWhiteSpace(text) || text.IndexOfAny(new[]{'\u2028','\u2029'})>=0)
+                        throw new DeskError("INVALID_ARGUMENT","Provide nonblank single-line "+key+".");
+                }
+                if (Name!="batch_step" && Name!="desk_inspect" && !args.ContainsKey("after") &&
+                    (args.ContainsKey("waitFor") || (Name!="desk_search" && args.ContainsKey("waitMs"))))
+                    throw new DeskError("INVALID_ARGUMENT","Request after when waiting after an action.");
+                if (Name=="batch_step" && ((string)args["action"]=="setValue")!=args.ContainsKey("text"))
+                    throw new DeskError("INVALID_ARGUMENT","Use a nonblank exact label. Supply text only for setValue.");
                 if (Name == "desk_action" && ((string)args["action"] == "setValue") != args.ContainsKey("text"))
                     throw new DeskError("INVALID_ARGUMENT", "Supply text only for setValue. Use an empty string to clear.");
                 if (Name=="desk_search") {
+                    if (!args.ContainsKey("waitMs") && !args.ContainsKey("after")) args["waitMs"]=1400;
+                    if (!args.ContainsKey("window") && (string)args["submit"]!="button")
+                        throw new DeskError("INVALID_ARGUMENT","Enter and live searches require window.");
                     string query=(string)args["query"];
                     if (String.IsNullOrWhiteSpace(query) || query.IndexOfAny(new[]{'\u2028','\u2029'})>=0)
                         throw new DeskError("INVALID_ARGUMENT","Provide a single nonblank search query.");
@@ -407,7 +447,10 @@ namespace DeskOar
                 return Error(id, -32602, "Unknown tool or invalid arguments");
             Map state;
             bool failed = false;
-            try { state = Dispatch(tool, args, r.Cancellation.Token); }
+            try {
+                state = Dispatch(tool, args, r.Cancellation.Token);
+                failed = name=="desk_batch" && Equals(Get(state,"accepted"),false);
+            }
             catch (DeskError e)
             {
                 failed = true;

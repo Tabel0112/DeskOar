@@ -18,11 +18,19 @@ namespace DeskOar
             if (window.ListedTitle==null || window.ListedAge.Elapsed.TotalSeconds>=120 ||
                 window.Title!=window.ListedTitle)
                 throw new DeskError("STALE_WINDOW","List the intended window again or inspect and choose a pair.");
-            var view=Inspect(window,Data("mode","search","requireComplete",true),cancel);
+            bool button=(string)args["submit"]=="button";
+            var view=Inspect(window,Data("mode","search","requireComplete",true,"fieldOnly",!button),cancel);
+            CheckPermission(cancel);
             if (latest.Title!=window.ListedTitle) { latest=null; throw Changed(); }
             var pairs=(Map[])view["searchPairs"];
             bool unique=pairs.Length==1 && !(bool)view["searchAmbiguous"];
             var field=unique ? latest.Controls[(string)pairs[0]["field"]] : null;
+            if (!button) {
+                field=latest.Search.OnlyField;
+                unique=field!=null && !(bool)view["traversalTruncated"] &&
+                    (field.Web ? latest.Pages.Count==1 && latest.Pages[0]==Ancestors(field).First(n=>n.Role==ControlType.Document)
+                        && FieldOrigin(field)!=null : latest.Pages.Count==0);
+            }
             string initial=field?.Value;
             // Different tabs can share a title. Bind the caller's intended origin
             // to this field's own document, never the first page in the window.
@@ -39,6 +47,7 @@ namespace DeskOar
                 view["resultState"]="not_submitted";
                 view["next"]=pairs.Length==0 ? "No supported pair. Inspect full controls." :
                     "No submission. Choose one intended searchPairs entry with this snapshot. Inspect full controls if unclear.";
+                if (!button) view["next"]="No submission. Inspect the intended search field and verify the page.";
                 if (originBlocked) {
                     view["code"]=expected==null ? "ORIGIN_REQUIRED" : "ORIGIN_MISMATCH";
                     view["next"]="No changes. Verify the intended field and its origin before selecting a pair from this snapshot. If the target differs, switch to the authorized window and inspect again.";
@@ -50,7 +59,8 @@ namespace DeskOar
             }
             var snapshot=latest;
             latest=null;
-            var chosen=new Map(args) { ["field"]=pairs[0]["field"], ["button"]=pairs[0]["button"] };
+            var chosen=new Map(args) { ["field"]=snapshot.Controls.Single(pair=>pair.Value==field).Key };
+            if (pairs.Length==1) chosen["button"]=pairs[0]["button"];
             Validate(snapshot,cancel);
             var result=SubmitAndObserve(snapshot,chosen,cancel);
             result["visitedNodes"]=view["visitedNodes"];
@@ -62,7 +72,16 @@ namespace DeskOar
         {
             var result=Search(s,args,cancel);
             result["window"]=s.Window.Id;
-            return ObserveResults(result,s,args,cancel);
+            if (!args.ContainsKey("after")) return ObserveResults(result,s,args,cancel);
+            result["resultState"]="unconfirmed";
+            result["next"]="Inspect the returned view to verify results. Do not repeat automatically.";
+            var field=s.Controls[(string)args["field"]];
+            string origin=field.Web ? FieldOrigin(field) : null;
+            return After(s.Window,result,args,cancel,now=>{
+                if (!Same(now.Root,s.Root) || (field.Web ?
+                    now.Pages.Count!=1 || origin==null || Protocol.SearchOrigin(now.Pages[0].Value)!=origin :
+                    now.Pages.Count!=0)) throw Changed();
+            });
         }
 
         static string FieldOrigin(Node field) =>

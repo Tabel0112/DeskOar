@@ -112,14 +112,15 @@ namespace DeskOar
             public Rect Frame;
             public ControlType Role;
             public string Label, Value, Press;
-            public bool Enabled, Secure, Focusable, Visible, Web, Editable;
+            public bool Enabled, Secure, Focusable, Visible, Web, Editable, Offscreen;
             public bool? Selected;
             public List<string> Actions = new List<string>();
         }
         sealed class Snapshot
         {
             public string Id = Token(), Title;
-            public bool SearchOnly, TabsOnly, HasProtectedControl;
+            public bool SearchOnly, TabsOnly, Incomplete;
+            public readonly List<Node> Protected=new List<Node>();
             public readonly SearchDiscovery Search = new SearchDiscovery();
             public Window Window;
             public Rect Frame;
@@ -168,12 +169,14 @@ namespace DeskOar
                         latest = null;
                         windows.Clear();
                         return ListWindows((int)args["pid"], cancel);
-                    case "desk_focus": case "desk_inspect": case "desk_search" when args.ContainsKey("window"):
+                    case "desk_focus": case "desk_inspect": case "desk_batch": case "desk_search" when args.ContainsKey("window"):
                         latest = null;
                         if (!windows.TryGetValue((string)args["window"], out Window w))
                             throw new DeskError("STALE_WINDOW", "List windows again.");
-                        if (name == "desk_focus") return Focus(w, cancel);
-                        return name=="desk_search" ? AutoSearch(w,args,cancel) : Inspect(w, args, cancel);
+                        CheckPermission(cancel);
+                        if (name == "desk_focus") return After(w,Focus(w,cancel),args,cancel);
+                        if (name == "desk_batch") return Batch(w,args,cancel);
+                        return name=="desk_search" ? AutoSearch(w,args,cancel) : Observe(w,args,cancel);
                 }
                 var s = latest;
                 if (name != "desk_screenshot") latest = null;
@@ -182,13 +185,11 @@ namespace DeskOar
                     throw new DeskError("STALE_SNAPSHOT", "Inspect again before the next action.");
                 Validate(s, cancel);
                 switch (name) {
-                    case "desk_action": return Act(s,args,cancel);
+                    case "desk_action": return After(s.Window,Act(s,args,cancel),args,cancel);
                     case "desk_search": return SubmitAndObserve(s,args,cancel);
-                    case "desk_screenshot":
-                        if (s.HasProtectedControl) throw new DeskError("CAPTURE_UNAVAILABLE","A password field was detected.");
-                        return Screenshot(s,args,cancel);
-                    case "desk_click_at": case "desk_scroll": return Pointer(s,args,cancel);
-                    case "desk_key": case "desk_type": return Keyboard(s,args,cancel);
+                    case "desk_screenshot": return Screenshot(s,args,cancel);
+                    case "desk_click_at": case "desk_scroll": return After(s.Window,Pointer(s,args,cancel),args,cancel);
+                    case "desk_key": case "desk_type": return After(s.Window,Keyboard(s,args,cancel),args,cancel);
                     default: throw Invalid();
                 }
             } catch (DeskError) { throw; }
@@ -333,10 +334,11 @@ namespace DeskOar
         }
         [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FlashInfo info);
 
-        static Map Focus(Window w, CancellationToken cancel)
+        Map Focus(Window w, CancellationToken cancel)
         {
             var watch=Stopwatch.StartNew();
             Func<Foreground.State> observe=()=>{
+                CheckPermission(cancel);
                 // Also revalidate the PID, thread, visibility and private-window guard.
                 _=w.Frame;
                 if (IsIconic(w.Handle)) return Foreground.State.Minimized;
@@ -369,7 +371,7 @@ namespace DeskOar
             if (mode=="tabs") {
                 request.Add(Element.IsSelectionItemPatternAvailableProperty);
                 request.Add(SelectionItemPattern.IsSelectedProperty);
-            } else if (mode!="read") {
+            } else if (mode!="read" && mode!="rows") {
                 request.Add(Element.IsKeyboardFocusableProperty);
                 request.Add(Element.IsInvokePatternAvailableProperty);
                 request.Add(Element.IsTogglePatternAvailableProperty);
@@ -393,7 +395,7 @@ namespace DeskOar
         {
             var info = e.Cached;
             var n = new Node { Element=e, Role=info.ControlType, Frame=info.BoundingRectangle,
-                Secure=info.IsPassword, Enabled=info.IsEnabled };
+                Secure=info.IsPassword, Enabled=info.IsEnabled, Offscreen=info.IsOffscreen };
             n.Web = web || n.Role == ControlType.Document;
             n.Visible = !info.IsOffscreen && !n.Frame.IsEmpty && n.Frame.Width>0 && n.Frame.Height>0 &&
                 s.Frame.IntersectsWith(n.Frame);
@@ -481,22 +483,22 @@ namespace DeskOar
             return n;
         }
 
-        Map Inspect(Window w, Map args, CancellationToken cancel)
+        Map Inspect(Window w, Map args, CancellationToken cancel, Action<Snapshot> check=null)
         {
             if (!w.Front) throw new DeskError("FOCUS_CHANGED","Prompt the user to switch to this specific window during desk_focus, then inspect again.");
             string mode=args.ContainsKey("mode") ? (string)args["mode"] : "full";
             int limit = args.ContainsKey("limit") ? (int)args["limit"] : 180;
-            if (mode=="read" || mode=="tabs") {
+            if (mode=="read" || mode=="rows" || mode=="tabs") {
                 // The renderer may replace the document during a tab transition.
                 // Discard the entire partial read and retry only a cheap, read-only query.
                 var clock=Stopwatch.StartNew();
-                try { return CompactInspect(w,mode,limit,cancel); }
+                try { return CompactInspect(w,mode,limit,cancel,check); }
                 catch (DeskError error) when (mode=="read" && clock.ElapsedMilliseconds<800 &&
                     (error.Code=="STALE_WINDOW" || error.Code=="TARGET_CHANGED") && w.Front) {
                     cancel.WaitHandle.WaitOne(100);
                     CheckPermission(cancel);
                     if (!w.Front) throw;
-                    var fresh=CompactInspect(w,mode,limit,cancel);
+                    var fresh=CompactInspect(w,mode,limit,cancel,check);
                     fresh["retried"]=true;
                     fresh["elapsedMs"]=clock.ElapsedMilliseconds;
                     return fresh;
@@ -505,6 +507,7 @@ namespace DeskOar
             bool preview = args.ContainsKey("previewNodes");
             bool searchOnly = mode=="search";
             bool early = searchOnly && !preview && !(args.ContainsKey("requireComplete") && (bool)args["requireComplete"]);
+            bool fieldOnly=args.ContainsKey("fieldOnly") && (bool)args["fieldOnly"];
             int budget = preview ? (int)args["previewNodes"] : 1500;
             if (searchOnly) limit=Math.Min(limit,12);
             var s = new Snapshot { SearchOnly=searchOnly, Window=w, Frame=w.Frame, Title=w.Title, Root=Element.FromHandle(w.Handle), Focus=Element.FocusedElement };
@@ -526,7 +529,7 @@ namespace DeskOar
                         if (visited>=budget || s.Age.ElapsedMilliseconds>=5000) { truncated=true; break; }
                         visited++;
                         Node n = Describe(child,s,parent.Web);
-                        s.HasProtectedControl |= n.Secure;
+                        if (n.Secure) s.Protected.Add(n);
                         n.Parent = parent;
                         if (n.Visible) {
                             s.Layout.Add(n);
@@ -539,12 +542,13 @@ namespace DeskOar
                         if (!n.Secure) queue.Enqueue(n);
                         // Automatic selection needs a complete scan. On large pages
                         // stop at a useful pair and hand the decision to the caller.
-                        if (searchOnly && visited>=(early ? 80 : 320) && s.Search.Find(s,cancel)) { found=true; break; }
+                        if (searchOnly && !fieldOnly && visited>=(early ? 80 : 320) && s.Search.Find(s,cancel)) { found=true; break; }
                     }
                 } catch (ElementNotAvailableException) { truncated=true; }
                   catch (InvalidOperationException) { truncated=true; }
                 if (found || visited>=budget) { truncated=true; break; }
             }
+            s.Incomplete=truncated;
             if (!preview) s.Search.Find(s,cancel);
             // Keep both halves of each verified pair together before applying
             // the output row limit. Only return IDs belonging to displayed rows.
@@ -581,6 +585,7 @@ namespace DeskOar
                 rows.Add(row);
             }
             Validate(s,cancel);
+            check?.Invoke(s);
             var pairs=s.Search.Pairs.Where(pair=>ids.ContainsKey(pair.Key) && ids.ContainsKey(pair.Value))
                 .Select(pair=>Data("field",ids[pair.Key],"button",ids[pair.Value])).ToArray();
             var result = Data("mode",searchOnly ? "search" : "full","searchPairs",pairs,
@@ -616,6 +621,7 @@ namespace DeskOar
             else if (n.Press=="toggle") send=((TogglePattern)e.GetCurrentPattern(TogglePattern.Pattern)).Toggle;
             else if (n.Press=="select") send=((SelectionItemPattern)e.GetCurrentPattern(SelectionItemPattern.Pattern)).Select;
             else throw Unavailable();
+            Validate(s,cancel);
             if (e.Current.IsPassword || !s.Window.Front) throw Changed();
             CheckPermission(cancel);
             try { send(); }

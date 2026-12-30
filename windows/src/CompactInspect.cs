@@ -23,11 +23,27 @@ namespace DeskOar
             return n;
         }
 
+        // Compare vertical centers, with a tolerance tied to the smaller
+        // item's height so a tall heading cannot merge several adjacent lines.
+        static string[] Rows(List<Node> nodes)
+        {
+            double Center(Node n) => n.Frame.Top+n.Frame.Height/2;
+            var rows=new List<List<Node>>();
+            foreach (var n in nodes.OrderBy(Center)) {
+                var previous=rows.LastOrDefault();
+                if (previous==null || Center(n)-Center(previous[0])>Math.Min(n.Frame.Height,previous[0].Frame.Height)*0.45)
+                    rows.Add(new List<Node>());
+                rows.Last().Add(n);
+            }
+            return rows.Select(row=>string.Join(" | ",row.OrderBy(n=>n.Frame.Left).Select(n=>n.Label))).ToArray();
+        }
+
         // Read UIA names only. Prefer visible page content over browser toolbars.
         // A tabs snapshot omits page descendants and cannot authorize pixel input.
-        Map CompactInspect(Window w,string mode,int limit,CancellationToken cancel)
+        Map CompactInspect(Window w,string mode,int limit,CancellationToken cancel,Action<Snapshot> check)
         {
-            bool tabs=mode=="tabs";
+            bool tabs=mode=="tabs", rows=mode=="rows";
+            var cells=new List<Node>();
             var s=new Snapshot { Window=w, TabsOnly=tabs, Frame=w.Frame, Title=w.Title, Root=Element.FromHandle(w.Handle) };
             var walker=TreeWalker.ControlViewWalker;
             var metadata=Metadata(mode);
@@ -58,6 +74,7 @@ namespace DeskOar
                             if (n.Editable) continue;
                             if (!tabs && s.Pages.Count==0) {
                                 text.Clear();
+                                cells.Clear();
                                 seen.Clear();
                                 clipped=false;
                             }
@@ -83,20 +100,22 @@ namespace DeskOar
                         if (!n.Visible || (!n.Web && s.Pages.Count>0)) continue;
                         string value=PublicText(n.Label.Trim());
                         string line=Clip(value,512);
-                        if (line.Length==0 || !seen.Add(line)) continue;
-                        if (text.Count>=limit) {
+                        if (line.Length==0 || (!rows && !seen.Add(line))) continue;
+                        if ((rows ? cells.Count : text.Count)>=limit) {
                             // Keep looking past the first toolbar for a document.
                             if (n.Web || visited>=360) { partial=stop=true; break; }
                             clipped=true;
                             continue;
                         }
                         clipped |= value.Length>512;
-                        text.Add(line);
+                        if (rows) { n.Label=line; cells.Add(n); }
+                        else text.Add(line);
                     }
                 } catch (ElementNotAvailableException) { partial=true; }
                   catch (InvalidOperationException) { partial=true; }
             }
             Validate(s,cancel);
+            check?.Invoke(s);
             var result=Data("mode",mode,"window",w.Id,"pid",w.Pid,"title",Clip(PublicText(s.Title),512),
                 "visitedNodes",visited,"elapsedMs",s.Age.ElapsedMilliseconds,
                 "traversalTruncated",partial,"truncated",partial || clipped);
@@ -107,7 +126,8 @@ namespace DeskOar
                 result["controls"]=controls;
                 result["snapshot"]=s.Id;
                 latest=s;
-            } else result["text"]=text;
+            } else if (rows) result["rows"]=Rows(cells);
+            else result["text"]=text;
             return result;
         }
     }

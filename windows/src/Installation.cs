@@ -18,6 +18,7 @@ namespace DeskOar
         static bool NormalFile(string path) => File.Exists(path) && !Linked(Paths.Home) && !Linked(path);
         // 0.1.0–0.1.2 shared a path. Match each release only at its own install path.
         static readonly (string Path,long Size,string Hash)[] PreviousReleases = {
+            (Paths.V71Installed,162816,"e7b10b59796de8d89013d2d0f8d7aa184d2f30804c4ac0173e8a4fcf48969c19"),
             (Paths.V70Installed,161792,"982962b8284ac3eff25514867b86b8d544fbacf234bc373595760f6048fc0c8c"),
             (Paths.V60Installed,153088,"cb37b85752ed858feee771830db48c69e022006bdab806762d79e5fe7d642d71"),
             (Paths.V31Installed,165888,"730ebbf903264129b47f959175dc1fd2748b89b308addd8b8cfe83bcf2682659"),
@@ -62,7 +63,7 @@ namespace DeskOar
             }
         }
 
-        const string Retry="请完全退出 ChatGPT、Codex 和旧版 MacDesk，再重新打开安装包。";
+        const string Retry="请完全退出 ChatGPT、Codex 和旧版 DeskOar 或 MacDesk，再重新打开安装包。";
         static IOException Failure(string stage,Exception e) =>
             new IOException(stage+"失败（0x"+e.HResult.ToString("X8")+"）。"+Retry,e);
         public static bool CanUpgrade {
@@ -97,7 +98,7 @@ namespace DeskOar
             try {
                 previous=RegisteredPredecessor;
                 if (!PreviousVersion(previous))
-                    throw new InvalidDataException("未找到支持的原版程序或原始 MacDesk 配置，已停止升级。");
+                    throw new InvalidDataException("未找到支持的原版程序或原始托管配置，已停止升级。");
                 stage="复制新版";
                 EnsureCopy();
                 stage="复查升级文件";
@@ -115,10 +116,13 @@ namespace DeskOar
             catch (Exception e) { throw Failure(stage,e); }
             try {
                 if (shortcut!=null) shortcut(true);
-                else {
+                else if (Registration.IsMacDesk(previous)) {
                     Shortcut(true);
                     // Only retire this upgrade's verified old link once the new one exists.
                     UpdateLink(Paths.LegacyLink,false,previous);
+                } else {
+                    // DeskOar keeps the same shortcut name across releases.
+                    UpdateLink(Paths.Link,true,previous);
                 }
                 return "已升级并启用。请重启 ChatGPT 或 Codex，新建对话。";
             } catch {
@@ -132,9 +136,11 @@ namespace DeskOar
         {
             if (!String.IsNullOrEmpty(arguments) ||
                 !String.Equals(working,Paths.Home,StringComparison.OrdinalIgnoreCase)) return false;
-            if (previous!=null) return description==LegacyDescription &&
-                String.Equals(target,previous,StringComparison.OrdinalIgnoreCase) && PreviousVersion(previous);
-            return description==Description && String.Equals(target,Paths.Installed,StringComparison.OrdinalIgnoreCase);
+            bool macDesk=previous!=null && Registration.IsMacDesk(previous);
+            if (description!=(macDesk ? LegacyDescription : Description)) return false;
+            if (!macDesk && String.Equals(target,Paths.Installed,StringComparison.OrdinalIgnoreCase)) return true;
+            return previous!=null && String.Equals(target,previous,StringComparison.OrdinalIgnoreCase) &&
+                PreviousVersion(previous);
         }
 
         // Native Unicode shell links avoid relying on the optional Windows
@@ -199,6 +205,7 @@ namespace DeskOar
         public static string Install(Action<bool> shortcut=null)
         {
             if (LegacyRegistration) throw new InvalidDataException("已检测到旧版。请使用升级功能。");
+            Config.CheckInstall();
             bool copied=false;
             try {
                 copied=EnsureCopy();

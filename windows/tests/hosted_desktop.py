@@ -1,6 +1,7 @@
 """Exercise the installed build on disposable Windows CI. No user profiles or remote pages."""
 import base64
 import faulthandler
+import statistics
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -30,6 +31,12 @@ button{{display:block;width:220px;height:90px;background:#079e92;color:white;bor
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/catalog":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write((Path(__file__).resolve().parents[2] / "benchmarks/catalog.html").read_bytes())
+            return
         if self.path not in ("/Alpha", "/Beta", "/Gamma"):
             self.send_error(404)
             return
@@ -68,12 +75,42 @@ def visit(stack, client, browser, paths):
         proc.wait(timeout=8)
         report(browser + " exit")
     stack.callback(stop)
+    marker = "Northlake Catalog Test" if paths[0].endswith("/catalog") else "DeskOar "
     rows = until(lambda: client.call("desk_windows", pid=proc.pid)["windows"],
-                 lambda rows: any("DeskOar " in w["title"] for w in rows), browser + " startup")
-    row = next(w for w in rows if "DeskOar " in w["title"])
+                 lambda rows: any(marker in w["title"] for w in rows), browser + " startup")
+    row = next(w for w in rows if marker in w["title"])
     if not row["focused"]:
         client.call("desk_focus", window=row["id"])
     return proc.pid, row["id"]
+
+
+def catalog(c, window, url):
+    def pick(view, label):
+        matches = [r for r in view["controls"] if r["label"] == label and "press" in r["actions"]]
+        assert len(matches) == 1, (label, len(matches))
+        return dict(snapshot=view["snapshot"], id=matches[0]["id"], action="press")
+
+    def observe(tool, marker, mode="full", **args):
+        result = c.call(tool, after=mode, waitFor=marker, waitMs=4000, **args)
+        assert result.get("matched"), str(result)[:650]
+        return result["view"]
+
+    until(lambda: c.call("desk_inspect", window=window, mode="read"),
+          lambda v: "请输入商品关键词" in str(v), "catalog")
+    elapsed = []
+    for i in range(6):
+        start = time.perf_counter()
+        results = observe("desk_search", "USB 充电", window=window, query="骑行灯", expectedOrigin=url)
+        filtered = observe("desk_action", "极光 600 详情", **pick(results, "USB 充电"))
+        assert any("已选 USB 充电" in r["label"] for r in filtered["controls"])
+        detail = observe("desk_action", "NL-6073", "read", **pick(filtered, "极光 600 详情"))
+        assert "编号 NL-6073 · USB-C · 续航 8 小时" in detail["text"]
+        elapsed.append(round(1000 * (time.perf_counter()-start)))
+        reset = c.call("desk_batch", window=window,
+                       steps=[dict(label="重置样本", action="press", waitFor="请输入商品关键词")])
+        assert reset["completed"] == 1 and reset["view"]["matched"], str(reset)[:600]
+    print("PASS Catalog 3 calls, warmup", elapsed[0], "samples", elapsed[1:],
+          "median ms", statistics.median(elapsed[1:]), flush=True)
 
 
 def run(stack, c, url):
@@ -104,7 +141,9 @@ def run(stack, c, url):
                  lambda s: any(next_page in t["label"] and "press" in t["actions"] for t in s["controls"]),
                  "browser tabs")
     tab = next(t for t in tabs["controls"] if next_page in t["label"] and "press" in t["actions"])
-    c.call("desk_action", snapshot=tabs["snapshot"], id=tab["id"], action="press")
+    switched = c.call("desk_action", snapshot=tabs["snapshot"], id=tab["id"], action="press",
+                      after="read", waitFor="Desktop sample " + next_page, waitMs=3000)
+    assert switched.get("matched"), switched
     read("Desktop sample " + next_page)
     c.call("desk_action", "STALE_SNAPSHOT", snapshot=tabs["snapshot"], id=tab["id"], action="press")
     print("PASS Chrome tab selection and independent text readback", flush=True)
@@ -119,20 +158,28 @@ def run(stack, c, url):
     assert area["offsetX"]==x-70 and area["offsetY"]==y-27
     subprocess.run(["build/HostedPanel.exe","check-png"],input=detail,check=True,timeout=8)
     c.call("desk_screenshot","INVALID_ARGUMENT",snapshot=snap,x=65535,y=0,width=10,height=10)
-    c.call("desk_click_at",snapshot=snap,x=x,y=y)
+    clicked = c.call("desk_click_at", snapshot=snap, x=x, y=y, after="rows", waitFor="Confirmed click")
+    assert clicked.get("matched") and "snapshot" not in clicked["view"], clicked
     read("Confirmed click")
-    c.call("desk_scroll",snapshot=inspect("full")["snapshot"],x=x,y=y,pixels=360)
+    moved = c.call("desk_scroll", snapshot=inspect("full")["snapshot"], x=x, y=y, pixels=360,
+                   after="read", waitFor="Scrolled ")
+    assert moved.get("matched"), moved
     read("Scrolled ")
     print("PASS screenshot, pixel-checked crop, pointer and scrolling",flush=True)
-    c.call("desk_key",snapshot=inspect("full")["snapshot"],key="tab",modifiers="ctrl")
+    keyed = c.call("desk_key", snapshot=inspect("full")["snapshot"], key="tab", modifiers="ctrl",
+                   after="read", waitFor="Desktop sample " + ("Alpha" if next_page=="Beta" else "Beta"))
+    assert keyed.get("matched"), keyed
     read("Desktop sample " + ("Alpha" if next_page=="Beta" else "Beta"))
     edge, window = visit(stack, c, "edge", [url + "/Gamma"])
     read("Desktop sample Gamma")
     windows = c.call("desk_windows",pid=chrome)["windows"]
     window = next(w["id"] for w in windows if "DeskOar " in w["title"])
-    c.call("desk_focus",window=window)
+    focused = c.call("desk_focus", window=window, after="read", waitFor="Desktop sample")
+    assert focused.get("matched"), focused
     read("Desktop sample")
     print("PASS Ctrl+Tab, Edge reading and focus back to Chrome",flush=True)
+    _, window = visit(stack, c, "chrome", [url + "/catalog"])
+    catalog(c, window, url)
     launch = c.call("desk_open_app", app="notepad")
     assert launch["launchRequested"]
     def notepad():
@@ -149,7 +196,7 @@ def run(stack, c, url):
 if __name__ == "__main__":
     if os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted" or os.environ.get("RUNNER_OS")!="Windows":
         raise SystemExit("Requires a disposable GitHub Windows runner.")
-    installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/MacDesk/DeskOar-0.7.1.exe"
+    installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/MacDesk/DeskOar-0.8.0.exe"
     start = time.monotonic()
 
     def report(stage):

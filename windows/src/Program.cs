@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("DeskOar for Windows")]
 [assembly: AssemblyDescription("DeskOar local desktop tools for Windows")]
 [assembly: AssemblyProduct("DeskOar for Windows")]
-[assembly: AssemblyVersion("0.7.1.0")]
-[assembly: AssemblyFileVersion("0.7.1.0")]
+[assembly: AssemblyVersion("0.8.0.0")]
+[assembly: AssemblyFileVersion("0.8.0.0")]
 [assembly: ComVisible(false)]
 
 namespace DeskOar
@@ -81,6 +81,8 @@ namespace DeskOar
         public static readonly string V60Permit = Path.Combine(Home,"desktop-0.6.0.permit");
         public static readonly string V70Installed = Path.Combine(Home,"MacDesk-0.7.0.exe");
         public static readonly string V70Permit = Path.Combine(Home,"desktop-0.7.0.permit");
+        public static readonly string V71Installed = Path.Combine(Home,"DeskOar-0.7.1.exe");
+        public static readonly string V71Permit = Path.Combine(Home,"desktop-0.7.1.permit");
         public static readonly string Installed = Path.Combine(Home,"DeskOar-"+Version+".exe");
         public static readonly string Permit = Path.Combine(Home,"desktop-"+Version+".permit");
         // The managed command is absolute. A client can supply different profile

@@ -90,7 +90,7 @@ def protocol(c):
     assert c.rpc("ping") == {}
     params = dict(protocolVersion="future", capabilities={}, clientInfo=dict(name="offline", version="1"))
     result = c.rpc("initialize", params)
-    assert result["serverInfo"] == dict(name="deskoar-windows", version="0.7.1")
+    assert result["serverInfo"] == dict(name="deskoar-windows", version="0.8.0")
     assert result["protocolVersion"] == "2025-11-25"
     c.send("notifications/initialized", {})
     c.rpc("initialize", params, -32602)
@@ -98,14 +98,23 @@ def protocol(c):
     c.rpc("tools/call", dict(name="missing"), -32602)
     c.rpc("tools/call", dict(name="status", arguments=None), -32602)
     tools = c.rpc("tools/list")["tools"]
-    expected = {"desk_" + k for k in "apps open_app open_url search windows focus inspect action screenshot click_at scroll type key release stop resume".split()}
-    assert len(tools) == 17 and {t["name"] for t in tools} == expected | {"status"}
+    expected = {"desk_" + k for k in "apps open_app open_url search windows focus inspect action batch screenshot click_at scroll type key release stop resume".split()}
+    assert len(tools) == 18 and {t["name"] for t in tools} == expected | {"status"}
     for t in tools:
         schema = t["inputSchema"]
         assert schema["additionalProperties"] is False and isinstance(schema["required"], list)
+    schemas = {tool["name"]: tool["inputSchema"] for tool in tools}
+    for action in ("action", "click_at", "type", "focus", "key", "search", "scroll"):
+        schema = schemas["desk_" + action]
+        assert {"after", "waitFor", "waitMs"} <= schema["properties"].keys()
+        assert set(schema["properties"]["after"]["enum"]) == {"read", "full", "tabs", "rows"}
+        assert not {"after", "waitFor", "waitMs"}.intersection(schema["required"])
+    steps = schemas["desk_batch"]["properties"]["steps"]
+    assert steps["minItems"] == 1 and steps["maxItems"] == 5
+    assert steps["items"]["additionalProperties"] is False
     status = c.call("status")
     local = status.get("localPaused", False)
-    assert status["version"] == "0.7.1" and status["profile"] == "core" and status["paused"] is local
+    assert status["version"] == "0.8.0" and status["profile"] == "core" and status["paused"] is local
     assert c.call("desk_stop")["paused"] and c.call("status")["paused"]
     c.call("desk_apps", "PAUSED")
     c.call("desk_search", "PAUSED", window="w", query="星")
@@ -113,7 +122,19 @@ def protocol(c):
     assert c.call("desk_release")["released"]
     resumed = c.call("desk_resume")
     assert resumed["paused"] is local and resumed["localPaused"] is local and c.call("status")["paused"] is local
+    press = dict(action="press", label="Search")
     invalid = [
+        ("desk_inspect",dict(window="w",mode="rows",waitMs=-1)),
+        ("desk_inspect",dict(window="w",waitFor=" ")),
+        ("desk_action",dict(snapshot="s",id="i",action="press",waitFor="x")),
+        ("desk_focus",dict(window="w",waitMs=5)),
+        ("desk_key",dict(snapshot="s",key="x",after="search")),
+        ("desk_search",dict(window="w",query="q",submit="return")),
+        ("desk_search",dict(window="w",query="q",waitFor="x")),
+        ("desk_search",dict(snapshot="s",field="f",button="b",query="q",submit="enter")),
+        ("desk_batch",dict(window="w",steps=press)),
+        ("desk_batch",dict(window="w",steps=[])),
+        ("desk_batch",dict(window="w",steps=[press]*6)),
         ("desk_inspect",dict(window="w",mode="search",previewNodes=60)),
         ("desk_inspect",dict(window="w",mode="unknown")),
         ("desk_inspect",dict(window="w",mode="tabs",previewNodes=100)),
@@ -160,6 +181,11 @@ def protocol(c):
                    "https://example.org:65536", "https://example.org:", "https://example.org/path",
                    "https://example.org/..", "https://example.org?q=1", "https://example.org#frag"):
         invalid.append(("desk_search", dict(window="w", query="test", expectedOrigin=origin)))
+    for step in [None, "press", {}, dict(action="focus",label=" "), dict(press, text="x"),
+                 dict(press, extra=1), dict(press, waitFor=" "), dict(press, action="click"),
+                 dict(press, action="setValue"), dict(press, action="setValue",text="a\u2028b"),
+                 dict(press, action="setValue",text=" ")]:
+        invalid.append(("desk_batch", dict(window="w",steps=[press,step])))
     for name, args in invalid:
         c.call(name, "INVALID_ARGUMENT", **args)
     assert c.call("status")["paused"] is local
@@ -168,10 +194,13 @@ def protocol(c):
 def fake(c):
     for query in ["星空", "Sky & stars # +?%", "🙂" * 256]:
         res = c.call("desk_search", snapshot="s", field="f", button="b", query=query, waitMs=5000)
-        assert res["args"] == dict(snapshot="s", field="f", button="b", query=query, waitMs=5000)
+        assert res["args"] == dict(snapshot="s", field="f", button="b", query=query, waitMs=5000, submit="button")
     assert c.call("desk_search",window="w",query="星")["args"]["waitMs"]==1400
     assert c.call("desk_search",window="w",query="星",waitMs=0,expectedPrevious="银河")["args"]["waitMs"]==0
-    for mode in ("read","tabs"):
+    steps = [dict(action="focus",label="Search"),dict(action="setValue",label="Search",text="星")]
+    assert c.call("desk_batch", window="w",steps=steps)["args"]["steps"]==steps
+    assert c.call("desk_key",snapshot="s",key="left",modifiers="alt",after="rows",waitFor="q",waitMs=0)["args"]["after"]=="rows"
+    for mode in ("read","tabs","rows"):
         assert c.call("desk_inspect",window="w",mode=mode)["args"]["mode"]==mode
     assert c.call("desk_open_app",app="wechat")["args"]["app"]=="wechat"
     assert c.call("desk_inspect",window="w",mode="search")["args"]["mode"]=="search"

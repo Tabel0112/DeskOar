@@ -79,7 +79,7 @@ static class HostedPanel
             Console.WriteLine("Shortcut present: "+linked);
             var settings=Path.Combine(config,"config.toml");
             if (!File.ReadAllText(settings).Contains("[mcp_servers.deskoar]")) throw new Exception("Missing DeskOar settings");
-            if (!File.Exists(Path.Combine(home,"desktop-0.7.1.permit"))) throw new Exception("Missing permit");
+            if (!File.Exists(Path.Combine(home,"desktop-0.8.0.permit"))) throw new Exception("Missing permit");
             if (Find("Self-test")?.Current.IsEnabled!=true) throw new Exception("Self-test disabled");
             Click("Self-test");
             Wait("search readback",()=>Notice().StartsWith("Self-test "));

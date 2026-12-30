@@ -40,23 +40,23 @@ with tempfile.TemporaryDirectory(prefix="deskoar-codex-") as profile:
                 assert 'result' in msg, msg.get('error',{}).get('message','unknown')
                 return msg['result']
     try:
-        rpc('initialize',{'clientInfo':{'name':'deskoar_test','version':'0.7.1'},'capabilities':{'experimentalApi':True}})
+        rpc('initialize',{'clientInfo':{'name':'deskoar_test','version':'0.8.0'},'capabilities':{'experimentalApi':True}})
         rpc('initialized',{},True)
         tid=rpc('thread/start',{'ephemeral':True,'cwd':str(root)})['thread']['id']
         servers=rpc('mcpServerStatus/list',{'threadId':tid,'serverName':name})['data']
         service=next(s for s in servers if s['name']==name)
         print(service.get('runtimeStatus'),service.get('serverInfo'),len(service['tools']),flush=True)
         assert service['serverInfo']['name']=='deskoar-windows'
-        assert service['serverInfo']['version']=='0.7.1'
-        assert len(service['tools'])==17
-        assert 'desk_search' in service['tools']
+        assert service['serverInfo']['version']=='0.8.0'
+        assert len(service['tools'])==18
+        assert {'desk_search','desk_batch'} <= service['tools'].keys()
         def call(tool,**args):
             reply=rpc('mcpServer/tool/call',{'server':name,'threadId':tid,'tool':tool,'arguments':args})
             assert not reply.get('isError'),tool
             return json.loads(reply['content'][0]['text'])
         status=call('status')
         print('status',status,flush=True)
-        assert status['version']=='0.7.1' and status['profile']=='core'
+        assert status['version']=='0.8.0' and status['profile']=='core'
         if expect_enabled: assert status['localAccess']=='enabled' and not status['paused']
         if fixture:
             app=next(row for row in call("desk_apps")["apps"] if row["active"])
@@ -66,6 +66,10 @@ with tempfile.TemporaryDirectory(prefix="deskoar-codex-") as profile:
             result=call("desk_search",window=app["window"],expectedOrigin="https://example.invalid",query="星空")
             assert result["accepted"] and result["resultState"]=="matches_visible" and not result["resultsVerified"]
             assert result["items"]==["星空 观测指南"]
+            rows=call("desk_inspect",window=app["window"],mode="rows",waitFor="观测指南",waitMs=0)
+            assert rows["matched"] and "snapshot" not in rows
+            batch=call("desk_batch",window=app["window"],steps=[dict(action="focus",label="搜索框")])
+            assert batch["accepted"] and batch["completed"]==1
             stats=call("status")
             assert stats["writes"]==stats["invokes"]==1 and stats["fallbacks"]==0
             print("PASS isolated Codex desk_apps -> desk_search, one write, one click, observed matching label")

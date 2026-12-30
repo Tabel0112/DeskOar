@@ -36,7 +36,7 @@ namespace DeskOar
         }
 
         // prepare(expectedValue, submit) must re-read the live pair and return
-        // a single operation. Never retry, roll back a user edit or send Enter.
+        // a single operation. Enter requires explicit selection. Never retry or roll back edits.
         internal static bool Run(string initial, string query, Func<string,bool,Action> prepare, CancellationToken cancel,
             string expectedPrevious=null)
         {
@@ -51,7 +51,7 @@ namespace DeskOar
                 cancel.ThrowIfCancellationRequested();
                 try { write(); wrote=true; }
                 catch (Exception) {
-                    throw new DeskError("SEARCH_WRITE_UNKNOWN","The field may have changed. No button was invoked. Inspect again.","unknown");
+                    throw new DeskError("SEARCH_WRITE_UNKNOWN","The field may have changed. No submit action was sent. Inspect again.","unknown");
                 }
             }
 
@@ -61,11 +61,11 @@ namespace DeskOar
                 invoke=prepare(query,true);
                 cancel.ThrowIfCancellationRequested();
             } catch (Exception) when (wrote) {
-                throw new DeskError("SEARCH_PARTIAL","The field write returned, but the search button was not invoked. Inspect again.","partial");
+                throw new DeskError("SEARCH_PARTIAL","The field write returned, but verification or submission was interrupted. Inspect again.","partial");
             }
             try { invoke(); }
             catch (Exception) {
-                throw new DeskError("SEARCH_INVOKE_UNKNOWN","The button may have been invoked. Inspect the result before taking another action.","unknown");
+                throw new DeskError("SEARCH_INVOKE_UNKNOWN","The search may have been submitted. Inspect the result before taking another action.","unknown");
             }
             return wrote;
         }

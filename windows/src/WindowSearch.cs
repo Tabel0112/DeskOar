@@ -57,6 +57,8 @@ namespace DeskOar
             readonly List<Node> fields=new List<Node>(), buttons=new List<Node>();
             readonly HashSet<Node> examined=new HashSet<Node>();
             bool pending, incomplete;
+            internal Node OnlyField => !incomplete && fields.Count==1 && buttons.Count==Pairs.Count &&
+                (Pairs.Count==0 || Pairs[0].Key==fields[0]) ? fields[0] : null;
             internal bool Ambiguous => incomplete || Pairs.Count>1 ||
                 fields.Count!=Pairs.Count || buttons.Count!=Pairs.Count;
             internal readonly List<KeyValuePair<Node,Node>> Pairs=new List<KeyValuePair<Node,Node>>();
@@ -94,7 +96,7 @@ namespace DeskOar
 
         // Inspect may truncate. Walk just the common container live to reject an
         // unlisted second input, a moved target or a newly inserted field.
-        static void CheckGroup(Node group, Node field, Node button, CancellationToken cancel)
+        static void CheckGroup(Node group, Node field, Node button, CancellationToken cancel,bool enter=false)
         {
             var walker=TreeWalker.ControlViewWalker;
             var metadata=Metadata();
@@ -116,17 +118,21 @@ namespace DeskOar
                             throw SearchUnavailable();
                         foundField=true;
                     }
+                    // Enter can implicitly activate a different default button.
+                    if (enter && info.ControlType==ControlType.Button && !SearchPolicy.Button(info.Name))
+                        throw SearchUnavailable();
                     if (info.ControlType==ControlType.Button && SearchPolicy.Button(info.Name)) {
-                        if (foundButton || !Same(child,button.Element) || info.Name!=button.Label ||
+                        if (button==null || foundButton || !Same(child,button.Element) || info.Name!=button.Label ||
                             !info.IsEnabled || info.IsOffscreen) throw SearchUnavailable();
                         foundButton=true;
                     }
                     pending.Enqueue(child);
                 }
             }
-            if (!foundField || !foundButton) throw Changed();
+            if (!foundField || (button!=null && !foundButton)) throw Changed();
             // The entire group may have moved, including to a different page.
             foreach (var node in new[]{field,button}) {
+                if (node==null) continue;
                 var current=node.Element;
                 int depth=0;
                 foreach (var parent in Ancestors(node)) {
@@ -140,36 +146,58 @@ namespace DeskOar
 
         Map Search(Snapshot s, Map args, CancellationToken cancel)
         {
-            string fieldId=(string)args["field"], buttonId=(string)args["button"], query=(string)args["query"];
-            if (fieldId==buttonId || !s.Controls.TryGetValue(fieldId,out Node field) ||
-                !s.Controls.TryGetValue(buttonId,out Node button) || Same(field.Element,button.Element) ||
-                SearchRole(field)!="field" || SearchRole(button)!="button") throw SearchUnavailable();
-            var group=SearchGroup(s,field,button);
-            if (group==null || !s.Search.Pairs.Contains(new KeyValuePair<Node,Node>(field,button)))
-                throw SearchUnavailable();
-            string previous=args.ContainsKey("expectedPrevious") ? (string)args["expectedPrevious"] : null;
-            bool written=SearchPolicy.Run(field.Value,query,(expected,submit)=>{
-                CheckGroup(group,field,button,cancel);
-                var b=Verify(button,s);
-                var f=Verify(field,s,expected);
-                // Verify checks labels, roles, bounds, security and the expected value.
-                // A URL-shaped query can suppress setValue after the initial write.
-                if (!f.Editable || (!submit && !f.Actions.Contains("setValue")) || SearchRole(b)!="button")
+            string fieldId=(string)args["field"],query=(string)args["query"],mode=(string)args["submit"];
+            if (!s.Controls.TryGetValue(fieldId,out Node field) || SearchRole(field)!="field") throw SearchUnavailable();
+            Node button=null, group=field.Parent;
+            if (args.TryGetValue("button",out object buttonId)) {
+                if (!s.Controls.TryGetValue((string)buttonId,out button) || Same(field.Element,button.Element) ||
+                    SearchRole(button)!="button") throw SearchUnavailable();
+                group=SearchGroup(s,field,button);
+                if (group==null || !s.Search.Pairs.Contains(new KeyValuePair<Node,Node>(field,button)))
                     throw SearchUnavailable();
-                var invoke=(InvokePattern)b.Element.GetCurrentPattern(InvokePattern.Pattern);
+            } else if (mode=="button" || field!=s.Search.OnlyField) throw SearchUnavailable();
+            bool enter=mode=="enter";
+            string previous=args.ContainsKey("expectedPrevious") ? (string)args["expectedPrevious"] : null;
+            ValuePattern Recheck(string expected,bool submit) {
+                CheckGroup(group,field,button,cancel,enter);
+                if (button!=null && SearchRole(Verify(button,s))!="button") throw SearchUnavailable();
+                var f=Verify(field,s,expected);
+                if (!f.Editable || (!submit && !f.Actions.Contains("setValue")) || (enter && !f.Focusable))
+                    throw SearchUnavailable();
                 var value=(ValuePattern)f.Element.GetCurrentPattern(ValuePattern.Pattern);
                 Validate(s,cancel);
-                if (b.Element.Current.IsPassword || f.Element.Current.IsPassword ||
-                    !b.Element.Current.IsEnabled || !f.Element.Current.IsEnabled ||
-                    b.Element.Current.Name!=button.Label || f.Element.Current.Name!=field.Label ||
+                if ((button!=null && (button.Element.Current.IsPassword || !button.Element.Current.IsEnabled ||
+                    button.Element.Current.Name!=button.Label)) || f.Element.Current.IsPassword ||
+                    !f.Element.Current.IsEnabled || f.Element.Current.Name!=field.Label ||
                     value.Current.IsReadOnly || value.Current.Value!=expected) throw Changed();
                 Ready(s,cancel);
                 CheckPermission(cancel);
-                if (submit) return invoke.Invoke;
-                return () => value.SetValue(query);
+                return value;
+            }
+            bool focused=false;
+            bool written=SearchPolicy.Run(field.Value,query,(expected,submit)=>{
+                var invoke=submit && mode=="button" ?
+                    (InvokePattern)button.Element.GetCurrentPattern(InvokePattern.Pattern) : null;
+                var value=Recheck(expected,submit);
+                if (enter) {
+                    if (!focused && !Same(field.Element,Element.FocusedElement)) {
+                        field.Element.SetFocus();
+                        value=Recheck(expected,submit);
+                    }
+                    focused=true;
+                    // Never refocus after a write. A new suggestion or dialog
+                    // owning focus must not receive the requested Enter.
+                    if (!Same(field.Element,Element.FocusedElement) || !InWindow(field.Element,s)) throw Changed();
+                    CheckPermission(cancel);
+                    Ready(s,cancel);
+                }
+                if (!submit) return () => value.SetValue(query);
+                if (enter) return () => Post(new[]{Key(13),Key(13,true)});
+                if (mode=="live") return () => {};
+                return invoke.Invoke;
             },cancel,previous);
-            return Data("accepted",true,"action","search","valueWritten",written,"resultsVerified",false,
-                "next","Inspect again to verify search results.");
+            return Data("accepted",true,"action","search","valueWritten",written,"submit",mode,"submitted",mode!="live",
+                "resultsVerified",false,"next","Inspect again to verify search results.");
         }
     }
 }

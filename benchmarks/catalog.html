@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="google" content="notranslate">
+<title>Northlake Catalog Test</title>
+<style>body{font:18px system-ui;color:#132b43;margin:42px auto;width:min(90%,910px)}button,input{font:inherit;padding:8px 18px;margin:6px;border-radius:6px;border:1px solid #477781}button{background:#134858;color:white;cursor:pointer}#reset{background:white;color:#134858;float:right}section{background:#f5faf9;min-height:240px;padding:18px 24px}#more{margin-top:650px}#more button{background:#eee;color:#44515a}small{color:#577375}</style>
+<button id="reset">重置样本</button><small>NORTHLAKE · 本机离线目录</small><h1>城市骑行装备</h1>
+<form><input aria-label="搜索框" autocomplete="off" placeholder="商品关键词"><button>搜索</button></form><section>请输入商品关键词</section><div id="more"></div>
+<script>
+const input=document.querySelector('input'),view=document.querySelector('section'),more=document.querySelector('#more');
+let n=0,phase=0;
+function render(h){view.innerHTML=h;}
+document.getElementById('reset').onclick=()=>{++n;phase=0;input.value='';render('请输入商品关键词');more.innerHTML=''};
+document.querySelector('form').onsubmit=e=>{
+ e.preventDefault(); if(input.value!=='骑行灯'||phase!==0){render('错误：关键词或重复操作');return}
+ let run=++n;phase=1;render('正在搜索…');
+ setTimeout(()=>{if(n!==run)return;phase=2;render('<p>骑行灯 · 共 186 件</p><button id="usb">USB 充电</button><button>干电池</button><p>远山 100 · 电池款</p>');more.innerHTML=Array.from({length:185},(_,i)=>'<button>车灯 '+(i+1)+'</button>').join('')},100)
+};
+view.onclick=e=>{
+ if(e.target.id==='usb'&&phase===2){
+   phase=3;let run=n;
+   render('<p>已选 USB 充电</p><p>加载中…</p><button>远山 100 · 旧款</button>');
+   setTimeout(()=>{if(n!==run)return;phase=4;render('<p>已选 USB 充电</p><button id="open">极光 600 详情</button><button>极光 300 详情</button>')},135)
+ }else if(e.target.id==='open'&&phase===4){
+   phase=5;let run=n;render('正在打开…');setTimeout(()=>{if(n!==run)return;phase=6;render('<h2>极光 600</h2><p>编号 NL-6073 · USB-C · 续航 8 小时</p>')},75)
+ }else if(e.target.tagName==='BUTTON')render('操作错误');
+};
+</script></html>

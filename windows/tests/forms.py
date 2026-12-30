@@ -22,6 +22,7 @@ SHIM = r"""
 using System;
 using System.Linq;
 using System.IO;
+using System.Drawing;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -51,6 +52,7 @@ class ValuePattern {
     public void SetValue(string v) {
         Value=v; Fixture.writes++;
         if(Fixture.mode=="newButton") Fixture.group.Add(ControlType.Button,"搜索");
+        if(Fixture.mode=="focusStolen") Element.FocusedElement=Fixture.doc;
         if(Fixture.mode=="rewritten") Value=v+"!";
         if(Fixture.mode=="navigated") Fixture.doc.value.Value+="other";
     }
@@ -99,6 +101,7 @@ class InvokePattern {
                 break;
 
             case "lost": Fixture.front=false; break;
+            case "cancelWait": Console.Error.WriteLine("invoked"); break;
             case "privateResult":
                 var secret=Fixture.doc.Add(ControlType.Edit,"secret login","secret");
                 secret.IsPassword=true;
@@ -120,7 +123,7 @@ class Element {
     public Element Cached=>this;
     public Element Current=>this;
     public Element GetUpdatedCache(int m)=>this;
-    public void SetFocus(){ throw new Exception(); }
+    public void SetFocus(){ FocusedElement=this; }
     public Element Add(ControlType type,string name,string val=null) {
         var e=new Element{ControlType=type,Name=name,parent=this};
         if(val!=null)e.value=new ValuePattern{Value=val,IsReadOnly=type==ControlType.Document};
@@ -162,7 +165,7 @@ class TreeWalker {
     public Element GetParent(Element e){Fixture.parents++;return e.parent;}
 }
 class Fixture:IDesktop {
-    public static int steps,parents,writes,invokes,fallbacks,emptyPasses,selections,valueRequests;
+    public static int steps,parents,writes,invokes,enters,fallbacks,emptyPasses,selections,valueRequests;
     public static string mode;
     public static int titleReads;
     public static bool front=true;
@@ -184,7 +187,7 @@ class Fixture:IDesktop {
         var result=desktop.Call(name,args,cancel);
         if(name=="status") {
             result["steps"]=steps; result["parents"]=parents; result["writes"]=writes;
-            result["invokes"]=invokes; result["fallbacks"]=fallbacks;
+            result["enters"]=enters; result["invokes"]=invokes; result["fallbacks"]=fallbacks;
             result["selections"]=selections; result["valueRequests"]=valueRequests;
         }
         if(name=="desk_inspect" && mode=="changed") field.value.Value="user draft";
@@ -217,6 +220,15 @@ class Fixture:IDesktop {
             secure.IsPassword=true;
             secure.Add(ControlType.Text,"secret protected");
         }
+        if(mode=="rows"){
+            doc.Add(ControlType.Text,"$20").BoundingRectangle=new Rect{X=250,Y=40};
+            doc.Add(ControlType.Text,"Package").BoundingRectangle=new Rect{X=7,Y=10};
+            doc.Add(ControlType.Text,"$10").BoundingRectangle=new Rect{X=250,Y=8};
+            doc.Add(ControlType.Text,"Package").BoundingRectangle=new Rect{X=7,Y=43};
+            doc.Add(ControlType.Edit,"secret","secret").Add(ControlType.Text,"secret");
+            doc.Add(ControlType.Text,"secret").IsPassword=true;
+            return;
+        }
         if(mode=="long")doc.Add(ControlType.Text,new string('a',511)+"😀");
         if(mode=="tabs" || mode=="tabChanged" || mode=="tabSelected" || mode=="stalePage") {
             var bar=root.Add(ControlType.Pane,"Tab strip");
@@ -234,7 +246,13 @@ class Fixture:IDesktop {
         var right=mode=="split" ? group.Add(ControlType.Pane,"Right") : group;
         field=left.Add(ControlType.Edit,mode=="placeholder"?"请输入搜索内容":"搜索框",
             mode=="prior"?"旧搜索词":mode=="same"?"星空":"");
+        if(mode=="fieldOnly") return;
         var button=right.Add(ControlType.Button,"搜索");
+        if(mode=="danger") button.Name="Delete search history";
+        if(mode=="masked" || mode=="duringCapture" || mode=="noBounds"){
+            field.IsPassword=true;
+            field.BoundingRectangle=new Rect{X=11.5,Y=15.25,Width=mode=="noBounds"?0:50,Height=30};
+        }
         if(mode=="native"){field.Name="Search field";button.Name="Find";}
         if(mode=="noUrl")doc.value=null;
         if(mode=="redacted")field.value.Value="example.invalid/?token=fixture";
@@ -301,10 +319,24 @@ internal sealed partial class WindowsDesktop:IDesktop {
     }
     static Map Pointer(Snapshot s,Map a,CancellationToken c)=>Unexpected();
     static Map Keyboard(Snapshot s,Map a,CancellationToken c)=>Unexpected();
-    static Map Screenshot(Snapshot s,Map a,CancellationToken c)=>Unexpected();
+    static int Key(ushort vk,bool up=false)=>up ? -vk : vk;
+    static void Post(int[] keys){
+        if(!keys.SequenceEqual(new[]{13,-13}) || Element.FocusedElement!=Fixture.field) throw new Exception();
+        Fixture.enters++;
+    }
+    Map Screenshot(Snapshot s,Map a,CancellationToken c){
+        var region=a.ContainsKey("x") ? new Rectangle((int)a["x"],(int)a["y"],(int)a["width"],(int)a["height"]) :
+            new Rectangle(0,0,1600,900);
+        var masks=CaptureMasks(s,region,c);
+        if(Fixture.mode=="duringCapture") Fixture.field.BoundingRectangle=new Rect{X=26};
+        if(Fixture.mode=="newSecret") Fixture.field.IsPassword=true;
+        CaptureMasks(s,region,c);
+        return Data("redactedRegions",masks.Count,"masks",
+            masks.Select(m=>new[]{m.Left,m.Top,m.Right,m.Bottom}).ToArray());
+    }
     static void Main(string[] args) {
         Fixture.Create(args[0]);
-        var desktop=new WindowsDesktop(()=>true);
+        var desktop=new WindowsDesktop(()=>Fixture.mode!="revoked" || Fixture.invokes==0);
         desktop.windows.Add("w",new Window{Id="w"});
         Protocol.Run(new Fixture{ desktop=desktop });
     }
@@ -322,7 +354,7 @@ def compile_fixture(directory):
     fixture = directory / "Fixture.cs"
     fixture.write_text(SHIM + section + "}}", encoding="utf-8")
     sources = [fixture, src / "Protocol.cs", src / "SearchPolicy.cs", src / "Binding.cs"]
-    for name in ["WindowSearch.cs", "SearchFlow.cs", "CompactInspect.cs"]:
+    for name in ["WindowSearch.cs", "SearchFlow.cs", "CompactInspect.cs", "Observation.cs", "CaptureMask.cs"]:
         code = (src / name).read_text(encoding="utf-8")
         code = code.replace("using System.Windows.Automation;", "").replace("using System.Windows;", "")
         code = code.replace("using Element = System.Windows.Automation.AutomationElement;", "")
@@ -336,7 +368,7 @@ def compile_fixture(directory):
                 "-nowarn:0649", "-out:" + str(exe)]
     command += ["-r:" + str(refs / (name + ".dll")) for name in
                 ("mscorlib", "System", "System.Core", "System.Web.Extensions", "System.Web",
-                 "System.Xml", "System.Runtime.Serialization")]
+                 "System.Xml", "System.Runtime.Serialization", "System.Drawing")]
     subprocess.run(command + sources, check=True, timeout=60)
     return exe
 
@@ -388,7 +420,7 @@ def check_compact(command):
         c.call("desk_screenshot", "STALE_SNAPSHOT", snapshot=full["snapshot"])
     with session(command, "offscreenSecret") as c:
         d=c.call("desk_inspect",window="w")
-        c.call("desk_screenshot","CAPTURE_UNAVAILABLE",snapshot=d["snapshot"],x=0,y=0,width=10,height=10)
+        assert c.call("desk_screenshot",snapshot=d["snapshot"],x=0,y=0,width=10,height=10)["redactedRegions"]==0
     with session(command, "protectedRoot") as c:
         c.call("desk_inspect", "STALE_WINDOW", window="w", mode="read")
     with session(command, "long") as c:
@@ -601,6 +633,117 @@ def check_observation(command):
         counts(c, 1, 0)
     print("PASS delayed refresh, origin and document isolation, stale navigation, loading and one-shot dispatch")
 
+def check_rows_and_capture(command):
+    with session(command, "rows") as c:
+        view = c.call("desk_inspect", window="w", mode="rows", waitFor="PACKAGE | $20", waitMs=0)
+        assert view["matched"] and view["rows"] == ["Package | $10", "Package | $20"], view
+        assert not {"controls", "snapshot", "id"} & view.keys() and "secret" not in str(view)
+        assert c.call("status")["valueRequests"] == 0
+        read = c.call("desk_inspect", window="w", mode="read", waitFor="secret", waitMs=0)
+        assert not read["matched"] and read["text"].count("Package") == 1
+    with session(command, "masked") as c:
+        snapshot = inspect(c, "full")["snapshot"]
+        def masks(**kwargs):
+            return c.call("desk_screenshot", snapshot=snapshot, **kwargs)["masks"]
+        assert masks() == [[11,15,62,46]]
+        assert masks(x=0,y=0,width=40,height=45) == [[11,15,40,45]]
+        assert masks(x=62,y=15,width=50,height=40) == []
+    for scenario in ("noBounds","duringCapture","newSecret","dense"):
+        with session(command, scenario) as c:
+            snapshot = inspect(c, "full")["snapshot"]
+            c.call("desk_screenshot","CAPTURE_UNAVAILABLE",snapshot=snapshot)
+    print("PASS spatial rows, repeated labels, clipped masks, changed and uncertain capture protection")
+
+def check_after(command):
+    with session(command,"delayed") as c:
+        d=submit(c,after="rows",waitFor="观测指南",wait=1200)
+        assert d["matched"] and any("观测指南" in row for row in d["view"]["rows"])
+        counts(c,1,1)
+    for scenario,code in (("lost","FOCUS_CHANGED"),("revoked","PAUSED"),("foreign","TARGET_CHANGED")):
+        with session(command,scenario) as c:
+            d=submit(c,after="read",waitFor="观测指南")
+            assert d["accepted"] and not d["matched"] and "view" not in d and d["observationError"]==code, d
+            counts(c,1,1)
+    with session(command,"plain") as c:
+        view=inspect(c,"full")
+        action=dict(snapshot=view["snapshot"],id=view["searchPairs"][0]["button"],action="press")
+        d=c.call("desk_action",**action,after="full",waitFor="missing",waitMs=0)
+        assert not d["matched"] and d["view"]["snapshot"]!=view["snapshot"]
+        fresh=d["view"]
+        d=c.call("desk_action",snapshot=fresh["snapshot"],id=fresh["searchPairs"][0]["field"],
+                 action="focus",after="read")
+        assert "snapshot" not in d["view"]
+        c.call("desk_action","STALE_SNAPSHOT",**action)
+        counts(c,0,1)
+    with session(command,"cancelWait") as c:
+        c.send("tools/call",dict(name="desk_search",arguments=dict(window="w",expectedOrigin=ORIGIN,
+               query=QUERY,after="read",waitFor="never",waitMs=5000)),999)
+        assert c.err.get(timeout=5).strip()=="invoked"
+        c.send("notifications/cancelled",dict(requestId=999))
+        d=c.check(c.recv(999))
+        assert d["accepted"] and d["observationError"]=="CANCELLED" and not d["matched"]
+        counts(c,1,1)
+    print("PASS fresh after handles, wait match and timeout, focus loss, revocation, foreign origin and cancellation")
+
+def check_modes(command):
+    for mode in ("live","enter"):
+        for scenario in ("native","fieldOnly","prior"):
+            with session(command,scenario) as c:
+                options=dict(expectedPrevious="旧搜索词") if scenario=="prior" else {}
+                d=submit(c,submit=mode,origin=None if scenario=="native" else ORIGIN,**options)
+                assert d["accepted"] and d["submit"]==mode and d["submitted"]==(mode=="enter")
+                assert c.call("status")["enters"]==int(mode=="enter")
+                counts(c,1,0)
+        for scenario in ("password","twoForms","duplicate","noUrl","multipleOrigins"):
+            with session(command,scenario) as c:
+                assert not submit(c,submit=mode)["accepted"]
+                counts(c,0,0)
+        with session(command,"fieldOnly") as c:
+            assert submit(c,submit=mode,origin=None)["code"]=="ORIGIN_REQUIRED"
+            assert submit(c,submit=mode,origin="https://other.invalid")["code"]=="ORIGIN_MISMATCH"
+            counts(c,0,0)
+        with session(command,"rewritten") as c:
+            submit(c,submit=mode,error="SEARCH_PARTIAL")
+            counts(c,1,0)
+            assert c.call("status")["enters"]==0
+    with session(command,"danger") as c:
+        submit(c,submit="enter",error="SEARCH_UNAVAILABLE")
+        counts(c,0,0)
+    with session(command,"focusStolen") as c:
+        submit(c,submit="enter",error="SEARCH_PARTIAL")
+        counts(c,1,0)
+        assert c.call("status")["enters"]==0
+    print("PASS enter and live search, origin, readback, focus transfer and dangerous button rejection")
+
+def check_batch(command):
+    fill=dict(action="setValue",label="搜索框",text=QUERY)
+    press=dict(action="press",label="搜索")
+    focus=dict(action="focus",label="搜索框")
+    with session(command,"result") as c:
+        c.call("desk_batch","INVALID_ARGUMENT",window="w",steps=[fill,dict(press,extra=1)])
+        counts(c,0,0)
+        d=c.call("desk_batch",window="w",steps=[focus,fill,dict(press,waitFor="观测指南")])
+        assert d["accepted"] and d["completed"]==3 and d["view"]["matched"] and "snapshot" not in d["view"]
+        counts(c,1,1)
+    cases=[
+        ("prior",[fill],"FIELD_NOT_EMPTY",0,0,0),
+        ("newButton",[fill,press],"ACTION_UNAVAILABLE",1,1,0),
+        ("navigated",[fill,press],"TARGET_CHANGED",1,1,0),
+        ("lost",[press,fill],"FOCUS_CHANGED",1,0,1),
+        ("revoked",[press,fill],"PAUSED",1,0,1),
+        ("unknown",[press,fill],"ACTION_FAILED",0,0,1),
+        ("plain",[dict(press,waitFor="missing"),fill],"WAIT_TIMEOUT",1,0,1),
+    ]
+    for scenario,steps,code,done,writes,invokes in cases:
+        with session(command,scenario) as c:
+            d=c.call("desk_batch",code,window="w",steps=steps)
+            assert not d["accepted"] and d["completed"]==done and "secret" not in str(d)
+            if done: assert d["outcome"]=="partial"
+            if scenario=="unknown": assert d["outcome"]=="unknown"
+            if scenario in ("navigated","lost","revoked"): assert "view" not in d
+            counts(c,writes,invokes)
+    print("PASS batch prevalidation, fresh resolution, empty-only writes, context changes and exact dispatch counts")
+
 if __name__ == "__main__":
     codex = "--codex" in sys.argv
     if codex:
@@ -613,6 +756,10 @@ if __name__ == "__main__":
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="forms-", dir=ROOT / "build") as tmp:
         command = runtime + [str(compile_fixture(Path(tmp)))]
+        check_rows_and_capture(command)
+        check_after(command)
+        check_modes(command)
+        check_batch(command)
         check_compact(command)
         check_apps(command)
         check_discovery(command)

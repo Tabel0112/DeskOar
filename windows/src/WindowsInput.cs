@@ -61,7 +61,7 @@ namespace DeskOar
             } finally { image.UnlockBits(bits); }
         }
 
-        static Map Screenshot(Snapshot s,Map args,CancellationToken cancel)
+        Map Screenshot(Snapshot s,Map args,CancellationToken cancel)
         {
             int w=(int)s.Frame.Width, h=(int)s.Frame.Height;
             if (w<1 || h<1 || (long)w*h > 32000000 || IsHungAppWindow(s.Window.Handle))
@@ -71,8 +71,7 @@ namespace DeskOar
                 new Rectangle(0,0,w,h);
             if (region.Right>w || region.Bottom>h)
                 throw new DeskError("INVALID_ARGUMENT","Capture region must fit inside the inspected window.");
-            if (s.Layout.Any(n => n.Secure) || (Element.FocusedElement?.Current.IsPassword ?? false))
-                throw new DeskError("CAPTURE_UNAVAILABLE","A password field was detected.");
+            var masks=CaptureMasks(s,region,cancel);
             // A desktop crop can capture unrelated overlays. Use only the target's own rendering.
             using (var image = new Bitmap(w,h,PixelFormat.Format24bppRgb)) {
                 using (var graphics = Graphics.FromImage(image)) {
@@ -83,9 +82,11 @@ namespace DeskOar
                             throw new DeskError("CAPTURE_UNAVAILABLE","This application did not render the window.");
                     } finally { graphics.ReleaseHdc(dc); }
                 }
-                Validate(s,cancel);
-                if (Element.FocusedElement?.Current.IsPassword ?? false)
-                    throw new DeskError("CAPTURE_UNAVAILABLE","A password field was detected.");
+                CaptureMasks(s,region,cancel);
+                if (masks.Count!=0) {
+                    using (var graphics=Graphics.FromImage(image))
+                        foreach (var mask in masks) graphics.FillRectangle(Brushes.Black,mask);
+                }
                 // Crop at native resolution, then bound the PNG. Never downsample
                 // the full image first or interpolate pixels outside the crop.
                 double scale = Math.Min(1,2048.0/Math.Max(region.Width,region.Height));
@@ -99,7 +100,8 @@ namespace DeskOar
                         throw new DeskError("CAPTURE_UNAVAILABLE","The capture is a single color. Try a larger region or inspect accessible text.");
                     result.Save(output,ImageFormat.Png);
                     Validate(s,cancel);
-                    return Data("png",Convert.ToBase64String(output.ToArray()),"width",width,"height",height,
+                    CheckPermission(cancel);
+                    return Data("redactedRegions",masks.Count,"png",Convert.ToBase64String(output.ToArray()),"width",width,"height",height,
                         "logicalWidth",region.Width,"logicalHeight",region.Height,"offsetX",region.X,"offsetY",region.Y);
                 }
             }
