@@ -119,7 +119,7 @@ namespace MacDesk
                     string label=(info.Name ?? "").Trim();
                     if (Loading(label)) loading=true;
                     if (role!=ControlType.Hyperlink && role!=ControlType.ListItem && role!=ControlType.DataItem) continue;
-                    if (label.Length<=query.Length || label.Length>300 || IsUrl(label) || old.Contains(label) ||
+                    if (label.Length<=query.Length || label.Length>300 || IsUrl(label) || PublicText(label)!=label || old.Contains(label) ||
                         label.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0 || labels.Contains(label)) continue;
                     if (labels.Count==6) { partialScan=true; continue; }
                     if (InWindow(child,s)) labels.Add(label);

@@ -74,12 +74,13 @@ namespace MacDesk
             public ControlType Role;
             public string Label, Value, Press;
             public bool Enabled, Secure, Focusable, Visible, Web, Editable;
+            public bool? Selected;
             public List<string> Actions = new List<string>();
         }
         sealed class Snapshot
         {
             public string Id = Token(), Title;
-            public bool SearchOnly, TabsOnly;
+            public bool SearchOnly, TabsOnly, HasProtectedControl;
             public readonly SearchDiscovery Search = new SearchDiscovery();
             public Window Window;
             public Rect Frame;
@@ -144,7 +145,9 @@ namespace MacDesk
                 switch (name) {
                     case "desk_action": return Act(s,args,cancel);
                     case "desk_search": return SubmitAndObserve(s,args,cancel);
-                    case "desk_screenshot": return Screenshot(s,args,cancel);
+                    case "desk_screenshot":
+                        if (s.HasProtectedControl) throw new DeskError("CAPTURE_UNAVAILABLE","A password field was detected.");
+                        return Screenshot(s,args,cancel);
                     case "desk_click_at": case "desk_scroll": return Pointer(s,args,cancel);
                     case "desk_key": case "desk_type": return Keyboard(s,args,cancel);
                     default: throw Invalid();
@@ -175,7 +178,7 @@ namespace MacDesk
             }
             w.ListedAge.Restart();
             app["window"]=w.Id;
-            app["title"]=Clip(PublicText(title),240);
+            if (active) app["title"]=Clip(PublicText(title),240);
         }
 
         Map ListWindows(int? selected, CancellationToken cancel)
@@ -373,13 +376,14 @@ namespace MacDesk
             if (InputRole(n.Role) || n.Role==ControlType.Document) ReadValue(n);
             return n;
         }
-        static void ReadValue(Node n)
+        static void ReadValue(Node n,bool identityOnly=false)
         {
             var e=n.Element;
             if (e.TryGetCurrentPattern(ValuePattern.Pattern,out object pattern)) {
                 var value = ((ValuePattern)pattern).Current;
-                n.Value = value.Value;
                 n.Editable = !value.IsReadOnly;
+                if (identityOnly && n.Editable) return;
+                n.Value = value.Value;
                 if (n.Editable && n.Value!=null && n.Value.Length<=512 && !IsUrl(n.Value) && PublicText(n.Value)==n.Value)
                     n.Actions.Add("setValue");
             } else if (e.TryGetCurrentPattern(TextPattern.Pattern,out object text)) {
@@ -388,7 +392,18 @@ namespace MacDesk
         }
         static bool IsUrl(string value) => Uri.TryCreate(value,UriKind.Absolute,out Uri uri) &&
             (uri.Scheme == "http" || uri.Scheme == "https");
+        // Redact before clipping. URLs also appear inside prose and tab titles.
+        static readonly System.Text.RegularExpressions.Regex Links =
+            new System.Text.RegularExpressions.Regex(@"https?://[^\s<>""']+",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         static string PublicText(string text)
+        {
+            if (String.IsNullOrEmpty(text)) return text;
+            if (text.IndexOf("://",StringComparison.Ordinal)>=0)
+                return Links.Replace(text,match=>IsUrl(match.Value) ? PublicAddress(match.Value) : "[url]");
+            return PublicAddress(text);
+        }
+        static string PublicAddress(string text)
         {
             if (!IsUrl(text)) {
                 // Address bars can omit the scheme, regardless of UI language.
@@ -407,7 +422,7 @@ namespace MacDesk
         {
             cancel.ThrowIfCancellationRequested();
             if (s.Age.Elapsed.TotalSeconds >= 120 || !s.Window.Front || s.Frame != s.Window.Frame ||
-                s.Window.Title != s.Title || !Same(Element.FromHandle(s.Window.Handle),s.Root))
+                s.Window.Title != s.Title || !Same(Element.FromHandle(s.Window.Handle),s.Root) || s.Root.Current.IsPassword)
                 throw new DeskError("STALE_WINDOW","Window or focus changed. Inspect again.");
             foreach (var page in s.Pages) {
                 cancel.ThrowIfCancellationRequested();
@@ -424,7 +439,7 @@ namespace MacDesk
             var n = s.TabsOnly ? TabInfo(old.Element.GetUpdatedCache(Metadata("tabs")),s) :
                 Describe(old.Element.GetUpdatedCache(Metadata()),s,old.Web);
             if (n.Secure || !n.Enabled || !n.Visible || n.Label != old.Label || n.Frame != old.Frame ||
-                n.Role != old.Role || n.Press != old.Press) throw Changed();
+                n.Role != old.Role || n.Press != old.Press || n.Selected != old.Selected) throw Changed();
             if ((expectedValue ?? old.Value) != n.Value) throw new DeskError("FIELD_CHANGED","The field changed. Inspect before replacing or typing.");
             return n;
         }
@@ -433,12 +448,27 @@ namespace MacDesk
         {
             if (!w.Front) throw new DeskError("FOCUS_CHANGED","Prompt the user to switch to this specific window during desk_focus, then inspect again.");
             string mode=args.ContainsKey("mode") ? (string)args["mode"] : "full";
-            if (mode=="read" || mode=="tabs") return CompactInspect(w,mode,(int)args["limit"],cancel);
+            int limit = args.ContainsKey("limit") ? (int)args["limit"] : 180;
+            if (mode=="read" || mode=="tabs") {
+                // The renderer may replace the document during a tab transition.
+                // Discard the entire partial read and retry only a cheap, read-only query.
+                var clock=Stopwatch.StartNew();
+                try { return CompactInspect(w,mode,limit,cancel); }
+                catch (DeskError error) when (mode=="read" && clock.ElapsedMilliseconds<800 &&
+                    (error.Code=="STALE_WINDOW" || error.Code=="TARGET_CHANGED") && w.Front) {
+                    cancel.WaitHandle.WaitOne(100);
+                    CheckPermission(cancel);
+                    if (!w.Front) throw;
+                    var fresh=CompactInspect(w,mode,limit,cancel);
+                    fresh["retried"]=true;
+                    fresh["elapsedMs"]=clock.ElapsedMilliseconds;
+                    return fresh;
+                }
+            }
             bool preview = args.ContainsKey("previewNodes");
             bool searchOnly = mode=="search";
             bool early = searchOnly && !preview && !(args.ContainsKey("requireComplete") && (bool)args["requireComplete"]);
             int budget = preview ? (int)args["previewNodes"] : 1500;
-            int limit = args.ContainsKey("limit") ? (int)args["limit"] : 180;
             if (searchOnly) limit=Math.Min(limit,12);
             var s = new Snapshot { SearchOnly=searchOnly, Window=w, Frame=w.Frame, Title=w.Title, Root=Element.FromHandle(w.Handle), Focus=Element.FocusedElement };
             var metadata = Metadata();
@@ -459,6 +489,7 @@ namespace MacDesk
                         if (visited>=budget || s.Age.ElapsedMilliseconds>=5000) { truncated=true; break; }
                         visited++;
                         Node n = Describe(child,s,parent.Web);
+                        s.HasProtectedControl |= n.Secure;
                         n.Parent = parent;
                         if (n.Visible) {
                             s.Layout.Add(n);
@@ -520,8 +551,8 @@ namespace MacDesk
                 "window",w.Id,"pid",w.Pid,"title",Clip(PublicText(s.Title),512),"frame",Frame(s.Frame),
                 "controls",rows,"truncated",truncated || rows.Count<nodes.Count,"traversalTruncated",truncated,
                 "visitedNodes",visited,"elapsedMs",s.Age.ElapsedMilliseconds,"preview",preview);
-            var page = s.Pages.FirstOrDefault(p => IsUrl(p.Value));
-            result["pageIdentity"] = page==null ? "unavailable" : "observed";
+            var page=s.Pages.Count==1 && IsUrl(s.Pages[0].Value) ? s.Pages[0] : null;
+            result["pageIdentity"] = s.Pages.Count>1 ? "ambiguous" : page==null ? "unavailable" : "observed";
             if (page!=null) result["url"]=Clip(PublicText(page.Value),1024);
             if (!preview) {
                 latest=s;

@@ -164,6 +164,7 @@ class TreeWalker {
 class Fixture:IDesktop {
     public static int steps,parents,writes,invokes,fallbacks,emptyPasses,selections,valueRequests;
     public static string mode;
+    public static int titleReads;
     public static bool front=true;
     public static Element doc,group,field,tab;
     static Element loading,placeholder;
@@ -187,6 +188,7 @@ class Fixture:IDesktop {
             result["selections"]=selections; result["valueRequests"]=valueRequests;
         }
         if(name=="desk_inspect" && mode=="changed") field.value.Value="user draft";
+        if(name=="desk_inspect" && mode=="tabSelected") tab.selected=true;
         if(name=="desk_inspect" && mode=="tabChanged") tab.Name="different";
         if(name=="desk_inspect" && mode=="stalePage") doc.value.Value+="other";
 
@@ -196,6 +198,11 @@ class Fixture:IDesktop {
         mode=scenario;
         var root=Element.root=new Element{ControlType=ControlType.Pane,Name="Browser"};
         doc=mode=="native" ? root : root.Add(ControlType.Document,"Library","https://example.invalid/");
+        if(mode=="protectedRoot")root.IsPassword=true;
+        if(mode=="offscreenSecret"){
+            var hidden=doc.Add(ControlType.Edit,"password");
+            hidden.IsPassword=true; hidden.IsOffscreen=true;
+        }
         if(mode=="read"){
             doc.value.Value="https://example.invalid/page?secret=a#secret";
             root.Add(ControlType.Text,"Browser chrome");
@@ -203,6 +210,7 @@ class Fixture:IDesktop {
             doc.Add(ControlType.Hyperlink,"标题");
             doc.Add(ControlType.Text,"https://example.invalid/article?secret=b");
             doc.Add(ControlType.Text,"example.invalid/other#secret");
+            doc.Add(ControlType.Text,"详情(https://someone:secret@example.invalid/detail?secret=a) and https://example.invalid/#secret");
             doc.Add(ControlType.Text,"secret hidden").IsOffscreen=true;
             doc.Add(ControlType.Edit,"secret input","secret value").Add(ControlType.Text,"secret child");
             var secure=doc.Add(ControlType.Pane,"secret pane");
@@ -210,7 +218,7 @@ class Fixture:IDesktop {
             secure.Add(ControlType.Text,"secret protected");
         }
         if(mode=="long")doc.Add(ControlType.Text,new string('a',511)+"😀");
-        if(mode=="tabs" || mode=="tabChanged" || mode=="stalePage") {
+        if(mode=="tabs" || mode=="tabChanged" || mode=="tabSelected" || mode=="stalePage") {
             var bar=root.Add(ControlType.Pane,"Tab strip");
             bar.Add(ControlType.TabItem,"初始页面").selected=true;
             tab=bar.Add(ControlType.TabItem,"https://example.invalid/next?secret=1");
@@ -260,7 +268,7 @@ class Fixture:IDesktop {
 internal sealed partial class WindowsDesktop:IDesktop {
     class Window {
         public bool Front=>Fixture.front && GetForegroundWindow()==Handle;
-        public string Title=>Fixture.mode=="switched" ? "另一个标签页" : "模拟网页";
+        public string Title=>Fixture.mode=="transition" && ++Fixture.titleReads>1 ? "New tab" : Fixture.mode=="switched" ? "另一个标签页" : "模拟网页";
         public string ListedTitle="模拟网页";
         public Stopwatch ListedAge=Stopwatch.StartNew();
         public int Thread=1;
@@ -364,6 +372,10 @@ def submit(c, view=None, error=None, wait=0, origin=ORIGIN, **extra):
     return c.call("desk_search", error, query=QUERY, waitMs=wait, **target, **extra)
 
 def check_compact(command):
+    with session(command, "transition") as c:
+        d=c.call("desk_inspect",window="w",mode="read")
+        assert d["retried"] and d["title"]=="New tab" and "snapshot" not in d
+        counts(c,0,0)
     with session(command, "read") as c:
         d = c.call("desk_inspect", window="w", mode="read")
         assert d["text"][:2] == ["标题", ORIGIN + "/article"] and "secret" not in str(d), d
@@ -374,6 +386,11 @@ def check_compact(command):
         d = c.call("desk_inspect", window="w", mode="read", limit=1)
         assert d["text"] == ["标题"] and d["truncated"]
         c.call("desk_screenshot", "STALE_SNAPSHOT", snapshot=full["snapshot"])
+    with session(command, "offscreenSecret") as c:
+        d=c.call("desk_inspect",window="w")
+        c.call("desk_screenshot","CAPTURE_UNAVAILABLE",snapshot=d["snapshot"],x=0,y=0,width=10,height=10)
+    with session(command, "protectedRoot") as c:
+        c.call("desk_inspect", "STALE_WINDOW", window="w", mode="read")
     with session(command, "long") as c:
         d = c.call("desk_inspect", window="w", mode="read")
         assert d["truncated"] and not d["traversalTruncated"] and d["text"][0] == "a"*511
@@ -404,7 +421,7 @@ def check_compact(command):
         assert d["truncated"] and len(d["controls"]) == 1
         assert c.call("status")["selections"] == 1
         counts(c, 0, 0)
-    for mode in ("tabChanged", "stalePage"):
+    for mode in ("tabChanged", "tabSelected", "stalePage"):
         with session(command, mode) as c:
             d = c.call("desk_inspect", window="w", mode="tabs")
             c.call("desk_action", "TARGET_CHANGED", snapshot=d["snapshot"], id=d["controls"][1]["id"], action="press")
@@ -419,7 +436,8 @@ def check_apps(command):
             if mode == "backgroundMany":
                 assert not {"window", "title"} & app.keys()
             else:
-                assert app["window"] == c.call("desk_apps")["apps"][0]["window"] and app["title"] == "模拟网页"
+                assert app["window"] == c.call("desk_apps")["apps"][0]["window"]
+                assert app.get("title") == ("模拟网页" if app["active"] else None)
             listing = c.call("desk_windows", pid=app["pid"])
             assert len(listing["windows"]) == (2 if mode.endswith("Many") else 1)
             if "window" in app:
@@ -506,7 +524,7 @@ def check_origins(command):
             assert pending["resultState"] == "not_submitted" and len(pending["searchPairs"]) == 1
             counts(c, 0, 0)
             if scenario == "multipleOrigins":
-                assert pending["url"] == ORIGIN + "/"
+                assert pending["pageIdentity"]=="ambiguous" and "url" not in pending
                 assert any(row.get("origin") == "https://other.invalid" for row in pending["controls"])
             if scenario == "customPort":
                 assert submit(c, origin=ORIGIN + ":8443")["accepted"]

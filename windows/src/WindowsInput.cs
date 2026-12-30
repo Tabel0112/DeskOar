@@ -158,7 +158,7 @@ namespace MacDesk
             {"escape",27},{"delete",46},{"backspace",8},{"left",37},{"right",39},{"up",38},{"down",40},
             {"home",36},{"end",35},{"pageup",33},{"pagedown",34}
         };
-        static Map Keyboard(Snapshot s,Map args,CancellationToken cancel)
+        Map Keyboard(Snapshot s,Map args,CancellationToken cancel)
         {
             bool typing=args.ContainsKey("text");
             CheckFocus(s,typing);
@@ -176,6 +176,7 @@ namespace MacDesk
                 keys.Add(code);
                 var batch=keys.Select(k=>Key(k)).Concat(keys.AsEnumerable().Reverse().Select(k=>Key(k,true))).ToArray();
                 CheckFocus(s,false);
+                CheckPermission(cancel);
                 Ready(s,cancel);
                 Post(batch);
                 return Data("keySent",true);
@@ -189,6 +190,7 @@ namespace MacDesk
                     if (posted>0) Thread.Sleep(3);
                     cancel.ThrowIfCancellationRequested();
                     CheckFocus(s,true);
+                    CheckPermission(cancel);
                     Ready(s,cancel);
                     Post(batch);
                     posted++;
@@ -207,7 +209,7 @@ namespace MacDesk
             var hit=Element.FromPoint(new Point(pt.X,pt.Y));
             if (!Same(hit,expected.Element) || hit.Current.IsPassword || !hit.Current.IsEnabled) throw Changed();
         }
-        static Map Pointer(Snapshot s,Map args,CancellationToken cancel)
+        Map Pointer(Snapshot s,Map args,CancellationToken cancel)
         {
             int x=(int)args["x"], y=(int)args["y"];
             if (x<0 || y<0 || x>=s.Frame.Width || y>=s.Frame.Height) throw Invalid();
@@ -221,6 +223,7 @@ namespace MacDesk
             if (expected==null || expected.Secure || under.Any(n=>n.Secure)) throw Changed();
             Verify(expected,s);
             Ready(s,cancel);
+            CheckPermission(cancel);
             if (!SetCursorPos(pt.X,pt.Y)) throw Changed();
             Thread.Sleep(45);
             // Hover can reveal another button, dismiss an overlay or move the original hit.
@@ -247,6 +250,7 @@ namespace MacDesk
                     batch.Add(Mouse(right ? 16u : 4u));
                 }
             }
+            CheckPermission(cancel);
             Ready(s,cancel);
             if (!GetCursorPos(out CursorPoint current) || pt.X!=current.X || pt.Y!=current.Y ||
                 GetAncestor(WindowFromPoint(pt),2)!=s.Window.Handle) throw Changed();

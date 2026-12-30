@@ -19,7 +19,7 @@ jobs:
       - name: Compile and check the core MCP server
         working-directory: macos
         run: |
-          make
+          make all view-test
           python3 -B Tests/smoke.py
   windows:
     runs-on: windows-latest

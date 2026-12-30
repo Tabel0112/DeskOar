@@ -13,8 +13,10 @@ namespace MacDesk
         static Node TabInfo(Element e, Snapshot s)
         {
             var n=VisibleInfo(e,s,false);
-            if (n.Role==ControlType.TabItem && n.Enabled && n.Visible && !n.Secure &&
-                true.Equals(e.GetCachedPropertyValue(Element.IsSelectionItemPatternAvailableProperty))) {
+            if (n.Role!=ControlType.TabItem || !n.Visible || n.Secure) return n;
+            if (e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty,true) is bool selected)
+                n.Selected=selected;
+            if (n.Enabled && true.Equals(e.GetCachedPropertyValue(Element.IsSelectionItemPatternAvailableProperty))) {
                 n.Press="select";
                 n.Actions.Add("press");
             }
@@ -52,7 +54,7 @@ namespace MacDesk
                         if (n.Role==ControlType.Document) {
                             if (!n.Visible || !n.Enabled || parent.Web) continue;
                             // Record identity even for tabs so navigation invalidates a stale ID.
-                            ReadValue(n);
+                            ReadValue(n,identityOnly:true);
                             if (n.Editable) continue;
                             if (!tabs && s.Pages.Count==0) {
                                 text.Clear();
@@ -72,8 +74,7 @@ namespace MacDesk
                             string id=Token();
                             var row=Data("id",id,"role","TabItem","label",Clip(label,240),
                                 "enabled",n.Enabled,"actions",n.Actions,"frame",Frame(n.Frame,s.Frame.Left,s.Frame.Top));
-                            if (child.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty,true) is bool selected)
-                                row["selected"]=selected;
+                            if (n.Selected.HasValue) row["selected"]=n.Selected.Value;
                             if (n.Press!=null) s.Controls.Add(id,n);
                             controls.Add(row);
                             continue;
@@ -81,7 +82,8 @@ namespace MacDesk
                         (n.Web ? pages : native).Enqueue(n);
                         if (!n.Visible || (!n.Web && s.Pages.Count>0)) continue;
                         string value=PublicText(n.Label.Trim());
-                        if (value.Length==0 || !seen.Add(Clip(value,512))) continue;
+                        string line=Clip(value,512);
+                        if (line.Length==0 || !seen.Add(line)) continue;
                         if (text.Count>=limit) {
                             // Keep looking past the first toolbar for a document.
                             if (n.Web || visited>=360) { partial=stop=true; break; }
@@ -89,7 +91,7 @@ namespace MacDesk
                             continue;
                         }
                         clipped |= value.Length>512;
-                        text.Add(Clip(value,512));
+                        text.Add(line);
                     }
                 } catch (ElementNotAvailableException) { partial=true; }
                   catch (InvalidOperationException) { partial=true; }
@@ -98,8 +100,8 @@ namespace MacDesk
             var result=Data("mode",mode,"window",w.Id,"pid",w.Pid,"title",Clip(PublicText(s.Title),512),
                 "visitedNodes",visited,"elapsedMs",s.Age.ElapsedMilliseconds,
                 "traversalTruncated",partial,"truncated",partial || clipped);
-            var page=s.Pages.FirstOrDefault(p=>IsUrl(p.Value));
-            result["pageIdentity"]=page==null ? "unavailable" : "observed";
+            var page=s.Pages.Count==1 && IsUrl(s.Pages[0].Value) ? s.Pages[0] : null;
+            result["pageIdentity"]=s.Pages.Count>1 ? "ambiguous" : page==null ? "unavailable" : "observed";
             if (page!=null) result["url"]=Clip(PublicText(page.Value),1024);
             if (tabs) {
                 result["controls"]=controls;

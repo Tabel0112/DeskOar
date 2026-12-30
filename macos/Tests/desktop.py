@@ -66,6 +66,10 @@ def run(client, fixture):
     assert inspect(limit=1)['truncated']
     limited = inspect(limit=1)
     assert send(limited,'screenshot',reject=True).state['code'] == 'ACTION_UNAVAILABLE'
+    assert send(limited,'screenshot',x=0,y=0,width=125,height=125,reject=True).state['code'] == 'ACTION_UNAVAILABLE'
+    view = inspect(mode='read')
+    assert 'Idle' in view['text'] and 'controls' not in view and 'snapshot' not in view
+    assert send(limited,'screenshot',reject=True).state['code'] == 'STALE_SNAPSHOT'
     for op in ('click_at', 'scroll'):
         stage = inspect()
         secure = next(c for c in stage['controls'] if c['secure'])
@@ -80,6 +84,7 @@ def run(client, fixture):
     sample = 'Local 中文'
     simulate('edit')
     assert control(initial,field,'setValue',text='stale',reject=True).state['code'] == 'FIELD_CHANGED'
+    assert 'Parallel edit' not in str(inspect(mode='read'))
     for command, marker, shown in [('long','valueTruncated','x'*512),
                                    ('address','valueRedacted','https://example.invalid/page'),
                                    ('localized','valueRedacted','https://example.invalid/page')]:

@@ -18,7 +18,7 @@ ALL_TOOLS = {"desk_stop", "desk_resume"} | set("desk_apps desk_open_app desk_ope
 
 
 CORE = {name for name in ALL_TOOLS if name.startswith("desk_") or name == "status"}
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 
 class Rejection(str):
@@ -139,6 +139,12 @@ class Client:
             assert png.startswith(b"\x89PNG\r\n\x1a\n")
             w, h = struct.unpack(">II", png[16:24])
             assert w > 100 and h > 100
+            if name == "desk_screenshot":
+                assert (data['width'],data['height']) == (w,h)
+                assert (data['offsetX'],data['offsetY']) == (kwargs.get('x',0), kwargs.get('y',0))
+                if "x" in kwargs:
+                    assert (data['logicalWidth'], data['logicalHeight']) == (kwargs['width'],kwargs['height'])
+                    assert abs(w / kwargs['width'] - h / kwargs['height']) < .02
             print("PNG", w, "x", h, len(png), "bytes")
             return png
         return data
@@ -175,6 +181,12 @@ def run(client, output):
     call("desk_open_app",bundleId="/tmp/invalid.app",reject=True)
     call("desk_windows",pid=True,reject=True)
     call("desk_inspect",window="expired",limit=501,reject=True)
+    for args in (dict(mode="other"), dict(mode="tabs",previewNodes=40)):
+        assert call("desk_inspect",window="expired",reject=True,**args).state["code"] == "INVALID_ARGUMENT"
+    crop = dict(x=0,y=0,width=200,height=180)
+    for args in (dict(x=1),dict(width=20,height=20),dict(crop,width=0),dict(crop,y=-1),dict(crop,height=True)):
+        assert call("desk_screenshot",snapshot="expired",reject=True,**args).state["code"] == "INVALID_ARGUMENT"
+    assert call("desk_screenshot",snapshot="expired",reject=True,**crop).state["code"] == "STALE_SNAPSHOT"
     for limit in (True, 0, 1501, 3.5):
         assert call("desk_inspect",window="expired",previewNodes=limit,reject=True).state["code"] == "INVALID_ARGUMENT"
     call("desk_action",snapshot="x",id="y",action="setValue",reject=True)

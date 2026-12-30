@@ -127,6 +127,15 @@ def run(stack, c, url):
     c.call("desk_focus",window=window)
     read("Desktop sample")
     print("PASS Ctrl+Tab, Edge reading and focus back to Chrome",flush=True)
+    launch = c.call("desk_open_app", app="notepad")
+    assert launch["launchRequested"]
+    def notepad():
+        return next((a for a in c.call("desk_apps")["apps"] if a["name"].lower()=="notepad"), None)
+    app = until(notepad, lambda a: a and a.get("window"), "Notepad launch")
+    if not app["active"]:
+        c.call("desk_focus", window=app["window"])
+    until(notepad, lambda a: a and a["active"], "Notepad activation")
+    print("PASS open Notepad and verify active window", flush=True)
     c.call("desk_release")
 
 

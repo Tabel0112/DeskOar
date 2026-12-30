@@ -14,6 +14,7 @@ import ApplicationServices
         let element: AXUIElement
         let path: [Int]
         let web: Bool
+        let clip: CGRect
     }
 
     private struct Control {
@@ -23,6 +24,7 @@ import ApplicationServices
         let secure, enabled: Bool
         let actions: [String]
         let originalText: String?
+        let selected: Bool?
     }
 
     private struct Snapshot {
@@ -32,8 +34,9 @@ import ApplicationServices
         let frame: CGRect
         let title, document: String?
         let focus: AXUIElement?
+        let tabsOnly: Bool
         var hasProtectedControl = false
-        var pages: [(node: Node, url: String?)] = []
+        var pages: [(node: Node, url: String?, visible: Bool)] = []
         // Coordinate input can land on an unlisted container or on controls
         // outside the result limit. Keep the inspected geometry for both.
         var layout: [AXUIElement: Control] = [:]
@@ -74,7 +77,7 @@ import ApplicationServices
             guard let frame = bounds(item) else { continue }
             let id = UUID().uuidString
             handles[id] = Window(app: app, root: root, element: item)
-            rows.append(["id":id, "title":publicText(read(item, kAXTitleAttribute) as? String ?? ""),
+            rows.append(["id":id, "title":DesktopView.publicText(read(item, kAXTitleAttribute) as? String ?? ""),
                          "frame":json(frame), "focused":app.isActive && focused.map { CFEqual($0, item) } == true,
                          "minimized":read(item, kAXMinimizedAttribute) as? Bool == true])
         }
@@ -109,7 +112,7 @@ import ApplicationServices
             try await Task.sleep(nanoseconds: 60_000_000)
             if isFront(w), let frame = bounds(w.element) {
                 return ["pid":w.pid, "window":window, "focused":true, "frame":json(frame),
-                        "title":publicText(read(w.element, kAXTitleAttribute) as? String ?? "")]
+                        "title":DesktopView.publicText(read(w.element, kAXTitleAttribute) as? String ?? "")]
             }
         }
         throw NativeError("Could not verify focus. Bring this window to the front and inspect again.", code:"FOCUS_CHANGED", outcome:"unknown")
@@ -133,8 +136,9 @@ import ApplicationServices
         return true
     }
 
-    func inspect(_ window: String, limit: Int, previewNodes: Int?) throws -> Object {
-        let preview = previewNodes != nil
+    func inspect(_ window: String, mode: String, limit: Int, previewNodes: Int?) throws -> Object {
+        let reading = mode == "read", tabs = mode == "tabs"
+        let preview = previewNodes != nil || reading
         let started = ProcessInfo.processInfo.systemUptime
         invalidate()
         let w = try lookup(window)
@@ -142,8 +146,10 @@ import ApplicationServices
             throw NativeError("Focus the chosen window before inspecting it.", code:"FOCUS_CHANGED")
         }
         var state = Snapshot(window:w, frame:frame, title:read(w.element, kAXTitleAttribute) as? String,
-                             document:address(w.element, kAXDocumentAttribute), focus:focusedElement(w))
-        var queue = [Node(element:w.element, path:[], web:false)]
+                             document:address(w.element, kAXDocumentAttribute), focus:preview ? nil : focusedElement(w),
+                             tabsOnly:tabs)
+        var queue = [Node(element:w.element, path:[], web:false, clip:frame)]
+        var lines = [DesktopView.Line]()
         var seen = Set<AXUIElement>()
         var index = 0, truncated = false
         var rows = [(rank:Int, row:Object, control:Control)]()
@@ -159,33 +165,51 @@ import ApplicationServices
             let secure = protected(info)
             if secure { state.hasProtectedControl = true }
             let web = node.web || role == "AXWebArea"
+            let rect = rectFrom(info)
             if role == "AXWebArea" && !node.web {
-                state.pages.append((node, address(element, kAXURLAttribute)))
+                let visible = rect?.intersects(node.clip) == true && info["AXHidden"] as? Bool != true
+                state.pages.append((node, address(element, kAXURLAttribute), visible))
             }
+            // Browser chrome is outside the web subtree. Never treat an
+            // in-page ARIA tab (or its close button) as a browser tab.
+            if tabs && web { continue }
+            let clip = (role == "AXWebArea" || role == kAXScrollAreaRole)
+                ? node.clip.intersection(rect ?? node.clip) : node.clip
+            // Editors may expose their value again as a static child.
+            if reading && (clip.isEmpty || isTextInput(role) || info["AXHidden"] as? Bool == true) { continue }
             if !secure {
                 let room = min(300, maxNodes - queue.count)
                 let children = childSlice(element, start:0, count:room + 1)
                 if children.count > room { truncated = true }
                 for (offset, child) in children.prefix(room).enumerated() {
-                    queue.append(Node(element:child, path:node.path + [offset], web:web))
+                    queue.append(Node(element:child, path:node.path + [offset], web:web, clip:clip))
                 }
             }
             guard !node.path.isEmpty else { continue }
             let focused = info[kAXFocusedAttribute] as? Bool == true
             let enabled = info[kAXEnabledAttribute] as? Bool != false
+            if reading {
+                guard !secure, let rect, rect.intersects(clip),
+                      let text = visibleText(element, role:role, info:info) else { continue }
+                lines.append((web, rect, text))
+                continue
+            }
+            if tabs && (secure || info["AXHidden"] as? Bool == true || !isTab(node, role:role, info:info)) { continue }
             let label = secure ? "[secure]" : name(info)
-            let rect = rectFrom(info)
             var actions = preview || secure || !enabled ? [] : supported(element, role)
+            if tabs { actions = actions.filter { $0 == "press" } }
             let value = secure ? nil : read(element, kAXValueAttribute)
             var originalText: String?
-            var row: Object = ["role":role, "label":String(publicText(label).unicodeScalars.prefix(240)), "enabled":enabled,
+            var row: Object = ["role":role, "label":String(DesktopView.publicText(label).unicodeScalars.prefix(240)), "enabled":enabled,
                                "focused":focused, "secure":secure]
             if let rect { row["frame"] = json(rect.offsetBy(dx:-frame.minX, dy:-frame.minY)) }
+            let selected = tabs ? tabSelection(element, value) : nil
+            if let selected { row["selected"] = selected }
             if let value {
-                if let s = value as? String {
+                if let s = value as? String, !tabs {
                     let location = !web && ["address and search bar", "smart search field", "address bar", "location bar"]
                         .contains(label.lowercased())
-                    let shown = publicText(s, addressBar:location)
+                    let shown = DesktopView.publicText(s, addressBar:location)
                     let displayed = String(shown.unicodeScalars.prefix(512))
                     row["value"] = displayed
                     if shown.unicodeScalars.prefix(513).count > 512 { row["valueTruncated"] = true }
@@ -199,15 +223,15 @@ import ApplicationServices
             if originalText == nil { actions.removeAll { $0 == "setValue" } }
             if !preview { row["actions"] = actions }
             let control = Control(node:node, role:role, label:label, frame:rect, secure:secure,
-                                  enabled:enabled, actions:actions, originalText:originalText)
-            if !preview && rect?.intersects(frame) == true { state.layout[element] = control }
+                                  enabled:enabled, actions:actions, originalText:originalText, selected:selected)
+            if !preview && !tabs && rect?.intersects(frame) == true { state.layout[element] = control }
             if role != kAXScrollAreaRole && !focused && actions.isEmpty && label.isEmpty && row["value"] == nil { continue }
             // Prefer visible web content over browser chrome. Keep BFS order within each rank.
             // Missing geometry is common for virtualized controls. It must
             // not push a visible result label past a small output limit.
             let visibility = rect.map { $0.intersects(frame) ? 0 : 12 } ?? 8
-            let rank = focused ? -1 : visibility + (web ? 0 : 4)
-                + (actions.isEmpty ? 1 : 0)
+            let rank = tabs ? 0 : (focused ? -1 : visibility + (web ? 0 : 4)
+                + (actions.isEmpty ? 1 : 0))
             rows.append((rank, row, control))
         }
         var controls = [Object]()
@@ -224,13 +248,20 @@ import ApplicationServices
         // A bounded preview cannot establish full context for a mutation.
         // Never issue a handle for it or leave a previous snapshot usable.
         if !preview { latest = state }
-        var result: Object = ["pid":w.pid, "window":window, "title":publicText(state.title ?? ""),
+        let identity = DesktopView.identity(state.pages.filter { $0.visible }.map { $0.url })
+        var result: Object = ["pid":w.pid, "window":window, "mode":mode, "title":DesktopView.publicText(state.title ?? ""),
                               "frame":json(frame), "controls":controls, "truncated":truncated || rows.count > controls.count,
                               "traversalTruncated":truncated, "visitedNodes":seen.count, "elapsedMs":(ProcessInfo.processInfo.systemUptime - started) * 1000,
-                              "pageIdentity":state.pages.contains { $0.url?.isEmpty == false } ? "observed" : "unavailable"]
+                              "pageIdentity":identity.status]
         if preview { result["preview"] = true }
         else { result["snapshot"] = state.id }
-        if let url = state.pages.first?.url { result["url"] = publicURL(url) }
+        if reading {
+            let compact = DesktopView.compact(lines, webOnly:state.pages.contains { $0.visible }, limit:limit)
+            if compact.truncated { result["truncated"] = true }
+            result.removeValue(forKey:"controls")
+            result["text"] = compact.text
+        }
+        if let url = identity.url { result["url"] = url }
         return result
     }
 
@@ -243,7 +274,11 @@ import ApplicationServices
 
     func context(_ snapshot: String) throws -> (pid:pid_t, window:AXUIElement, frame:CGRect) {
         try Task.checkCancellation()
-        return try validate(current(snapshot))
+        let s = try current(snapshot)
+        guard !s.tabsOnly else {
+            throw NativeError("A tabs snapshot permits only listed tab presses. Inspect in full mode.", code:"ACTION_UNAVAILABLE")
+        }
+        return try validate(s)
     }
 
     func captureContext(_ snapshot: String) throws -> (pid:pid_t, window:AXUIElement, frame:CGRect) {
@@ -288,6 +323,26 @@ import ApplicationServices
         }
     }
 
+    // Only the immediate tab group can identify otherwise generic radio
+    // buttons. Never infer tab membership from a distant ancestor.
+    private func isTab(_ node: Node, role: String, info: Object) -> Bool {
+        let subrole = info[kAXSubroleAttribute] as? String
+        guard role == "AXTab" || subrole == "AXTabButton" || role == kAXRadioButtonRole else { return false }
+        var parentRole: String?, listed: Bool?
+        if let raw = read(node.element, kAXParentAttribute), CFGetTypeID(raw) == AXUIElementGetTypeID() {
+            let parent = raw as! AXUIElement
+            parentRole = read(parent, kAXRoleAttribute) as? String
+            if parentRole == kAXTabGroupRole, let members = read(parent, kAXTabsAttribute) as? [AXUIElement] {
+                listed = members.contains { CFEqual($0, node.element) }
+            }
+        }
+        return DesktopView.isTab(role:role, subrole:subrole, parentRole:parentRole, listed:listed, web:node.web)
+    }
+
+    private func tabSelection(_ element: AXUIElement, _ value: CFTypeRef?) -> Bool? {
+        (read(element, kAXSelectedAttribute) as? Bool) ?? (value as? NSNumber)?.boolValue
+    }
+
     private func unchanged(_ c: Control, in w: Window) throws -> Bool {
         guard try matches(c.node, in:w), let info = attributes(c.node.element) else { return false }
         return info[kAXRoleAttribute] as? String == c.role && protected(info) == c.secure
@@ -330,7 +385,12 @@ import ApplicationServices
         defer { invalidate() }
         guard !c.secure, c.enabled, try unchanged(c, in:s.window), supported(element, c.role).contains(action)
         else { throw changed }
-        _ = try context(snapshot)
+        _ = try validate(s)
+        if s.tabsOnly {
+            guard let info = attributes(element), !protected(info), info["AXHidden"] as? Bool != true,
+                  info[kAXRoleAttribute] as? String == c.role, isTab(c.node, role:c.role, info:info),
+                  tabSelection(element, read(element, kAXValueAttribute)) == c.selected else { throw changed }
+        }
         if action == "setValue" {
             guard let original = c.originalText, let now = read(element, kAXValueAttribute) as? String,
                   now.utf8.elementsEqual(original.utf8) else {
@@ -376,9 +436,12 @@ import ApplicationServices
         return AXUIElementIsAttributeSettable(element, key as CFString, &flag) == .success && flag.boolValue
     }
 
-    private func isEditable(_ element: AXUIElement, _ role: String) -> Bool {
+    private func isTextInput(_ role: String) -> Bool {
         ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role)
-            && writable(element, kAXValueAttribute)
+    }
+
+    private func isEditable(_ element: AXUIElement, _ role: String) -> Bool {
+        isTextInput(role) && writable(element, kAXValueAttribute)
     }
 
     private func supported(_ element: AXUIElement, _ role: String) -> [String] {
@@ -412,33 +475,12 @@ import ApplicationServices
         return (raw as? URL)?.absoluteString ?? raw as? String
     }
 
-    // Compare full addresses internally. Strip private URL components from
-    // returned URLs, including address bars that hide the scheme.
-    private func publicText(_ raw: String, addressBar: Bool = false) -> String {
-        if let url = publicURL(raw) { return url }
-        guard addressBar || raw.contains("?") || raw.contains("#"),
-              let parts = URLComponents(string:"https://" + raw), let host = parts.host,
-              !host.isEmpty, addressBar || host.contains(".") || host == "localhost" || host.contains(":"),
-              let url = publicURL("https://" + raw) else { return raw }
-        return url
-    }
-
-    private func publicURL(_ raw: String) -> String? {
-        guard var parts = URLComponents(string:raw), parts.host != nil,
-              ["https", "http"].contains(parts.scheme?.lowercased() ?? "") else { return nil }
-        parts.user = nil
-        parts.password = nil
-        parts.query = nil
-        parts.fragment = nil
-        return parts.string
-    }
-
     // Batch metadata for large web trees. Request AXValue separately only after
     // checking the secure field flags. Unsupported attributes return AX errors.
     private func attributes(_ element: AXUIElement) -> Object? {
         let keys = [kAXRoleAttribute, kAXSubroleAttribute, "AXProtectedContent", "AXDOMInputType",
                     kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute, kAXIdentifierAttribute,
-                    kAXEnabledAttribute, kAXFocusedAttribute, kAXPositionAttribute, kAXSizeAttribute]
+                    kAXEnabledAttribute, kAXFocusedAttribute, kAXPositionAttribute, kAXSizeAttribute, "AXHidden"]
         var values: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(element, keys as CFArray, [], &values) == .success,
               let raw = values as? [Any], raw.count == keys.count else { return nil }
@@ -454,6 +496,21 @@ import ApplicationServices
     private func name(_ info: Object) -> String {
         [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute, kAXIdentifierAttribute]
             .lazy.compactMap { info[$0] as? String }.first { !$0.isEmpty } ?? ""
+    }
+
+    // Only static labels can contribute AXValue. Input values, identifiers,
+    // placeholders and container descriptions are deliberately excluded.
+    private func visibleText(_ element: AXUIElement, role: String, info: Object) -> String? {
+        let raw: String?
+        switch role {
+        case kAXStaticTextRole:
+            raw = read(element, kAXValueAttribute) as? String ?? info[kAXTitleAttribute] as? String
+        case kAXButtonRole, kAXCheckBoxRole, kAXRadioButtonRole, "AXLink", "AXHeading", "AXImage":
+            raw = info[kAXTitleAttribute] as? String ?? info[kAXDescriptionAttribute] as? String
+        default: return nil
+        }
+        guard let raw else { return nil }
+        return DesktopView.cleanLine(raw)
     }
 
     private func bounds(_ element: AXUIElement) -> CGRect? {

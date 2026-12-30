@@ -119,7 +119,7 @@ namespace MacDesk
             var keys = "abcdefghijklmnopqrstuvwxyz0123456789".Select(c => c.ToString()).Concat(
                 "return enter tab space escape delete backspace left right up down home end pageup pagedown".Split(' '));
             yield return new Tool("status", "Check version, localAccess, localPaused and connectionPaused. If the panel version differs, restart the client. Only a connection pause can be resumed here.", true);
-            yield return new Tool("desk_apps", "List GUI apps and the active window ID for desk_inspect or desk_search. Window titles cannot identify a website.", true);
+            yield return new Tool("desk_apps", "List apps. Get IDs for the active window and unambiguous background windows. Only the active title is included. Use desk_windows for details.", true);
             yield return new Tool("desk_open_app", "Launch a listed app from standard locations. Prefer desk_apps for running apps. Check desk_apps for the actual process.", false,
                 new Map { ["app"] = Choice("notepad", "calculator", "paint", "explorer", "edge", "chrome", "wechat") });
             yield return new Tool("desk_open_url", "Open an authorized HTTP(S) URL. Verify the page separately.", false,

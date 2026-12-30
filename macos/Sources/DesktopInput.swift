@@ -87,13 +87,23 @@ import ScreenCaptureKit
     }
 
     @available(macOS 14.0, *)
-    private static func screenshot(_ context: () throws -> Target) async throws -> Object {
+    private static func screenshot(_ args: Object, _ context: () throws -> Target) async throws -> Object {
         let target = try context()
+        let frame = target.frame
+        let bounds = CGRect(origin:.zero, size:frame.size)
+        var region = bounds
+        let crop = args["x"] != nil
+        if crop {
+            region = CGRect(x:args["x"] as! Int, y:args["y"] as! Int,
+                            width:args["width"] as! Int, height:args["height"] as! Int)
+            guard bounds.contains(region) else {
+                throw NativeError("Crop must fit entirely inside the window in logical points.", code:"INVALID_ARGUMENT")
+            }
+        }
         guard CGPreflightScreenCaptureAccess() else {
             throw NativeError("Window capture needs Screen Recording permission. No prompt was requested.", code:"PERMISSION_REQUIRED")
         }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        let frame = target.frame
         let matches = content.windows.filter { candidate in
             let rect = candidate.frame
             return candidate.isOnScreen && candidate.owningApplication?.processID == target.pid
@@ -105,7 +115,10 @@ import ScreenCaptureKit
         }
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let config = SCStreamConfiguration()
-        let scale = min(1, 2048 / max(frame.width, frame.height))
+        // Capture just this window, then crop in its own pixel coordinates.
+        // Preserve native detail for crops while bounding capture and PNG size.
+        let native = crop ? max(1, CGFloat(filter.pointPixelScale)) : 1
+        let scale = min(native, 4096 / max(frame.width, frame.height), 2048 / max(region.width, region.height))
         config.width = max(1, Int((frame.width * scale).rounded()))
         config.height = max(1, Int((frame.height * scale).rounded()))
         config.showsCursor = false
@@ -114,12 +127,16 @@ import ScreenCaptureKit
         if #available(macOS 14.2, *) { config.includeChildWindows = false }
         _ = try context()
         try Task.checkCancellation()
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let captured = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         _ = try context()
+        guard let image = DesktopView.image(captured, window:frame.size, region:region) else {
+            throw NativeError("Window capture appears blank or unavailable. Check the window or crop.", code:"ACTION_UNAVAILABLE")
+        }
         guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         else { throw NativeError("Could not encode the window image.") }
         return ["png":png.base64EncodedString(), "width":image.width, "height":image.height,
-                "logicalWidth":frame.width, "logicalHeight":frame.height]
+                "logicalWidth":region.width, "logicalHeight":region.height,
+                "offsetX":region.minX, "offsetY":region.minY]
     }
 
     private static func hitTest(_ point: CGPoint, in target: Target) throws -> AXUIElement {
@@ -164,7 +181,7 @@ import ScreenCaptureKit
     static func call(_ name: String, _ args: Object, ax: DesktopAX, snapshot: String) async throws -> Object {
         if name == "desk_screenshot" {
             guard #available(macOS 14.0, *) else { throw NativeError("Window capture requires macOS 14 or newer.", code:"ACTION_UNAVAILABLE") }
-            return try await screenshot { try ax.captureContext(snapshot) }
+            return try await screenshot(args) { try ax.captureContext(snapshot) }
         }
         let target = try ax.context(snapshot)
         guard CGPreflightPostEventAccess() else { throw NativeError("Input requires Accessibility permission.", code:"PERMISSION_REQUIRED") }

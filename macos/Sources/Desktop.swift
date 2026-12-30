@@ -6,6 +6,7 @@ import ApplicationServices
     private static let token: Object = ["type":"string", "minLength":1, "maxLength":160]
     private static let bundle: Object = ["type":"string", "minLength":1, "maxLength":255]
     private static let point: Object = ["type":"integer", "minimum":0, "maximum":65535]
+    private static let extent: Object = ["type":"integer", "minimum":1, "maximum":65535]
     private static let position = ["snapshot":token, "x":point, "y":point]
     static let tools = [
         Tool("desk_apps", "List running GUI apps, bundle IDs and PIDs. Does not inspect their windows.", readOnly:true),
@@ -16,14 +17,16 @@ import ApplicationServices
         Tool("desk_windows", "List one app's Accessibility windows by pid. Replaces all previous window IDs and snapshots.",
              ["pid":["type":"integer","minimum":1,"maximum":2147483647]], readOnly:true),
         Tool("desk_focus", "Bring one window from desk_windows to the front and request the Chromium accessibility tree. Use even if focused when web content is missing. Follow with desk_inspect.", ["window":token]),
-        Tool("desk_inspect", "Inspect a focused window for a fresh snapshot, control IDs, actions and window-relative frames in points. limit caps rows. Optional previewNodes caps traversal for a read-only preview without IDs or snapshot. Reinspect after each action.",
-             ["window":token, "limit":["type":"integer","minimum":1,"maximum":500,"default":180],
-              "previewNodes":["type":"integer","minimum":1,"maximum":1500]], readOnly:true, optional:["limit","previewNodes"]),
+        Tool("desk_inspect", "Inspect focused window. full returns a snapshot and controls in window points. read returns visible text without input values or snapshot. tabs lists native tabs for press only. limit caps rows. previewNodes bounds full/read traversal and omits action handles. Reinspect after actions.",
+             ["window":token, "mode":["type":"string","enum":["full","read","tabs"],"default":"full"],
+              "limit":["type":"integer","minimum":1,"maximum":500,"default":180],
+              "previewNodes":["type":"integer","minimum":1,"maximum":1500]], readOnly:true, optional:["mode","limit","previewNodes"]),
         Tool("desk_action", "Use a listed control action. setValue replaces the entire field and requires a fully shown original value and new text. Supply no text for press or focus. Inspect again to verify.",
              ["snapshot":token, "id":token, "action":["type":"string","enum":["press","focus","setValue"]],
               "text":["type":"string","maxLength":8192]], optional:["text"]),
-        Tool("desk_screenshot", "Capture only the inspected window as PNG. Requires Screen Recording. Scale image coordinates to logicalWidth and logicalHeight before clicking.",
-             ["snapshot":token], readOnly:true),
+        Tool("desk_screenshot", "PNG of the inspected window. Requires full snapshot and Screen Recording. For detail supply x,y,width,height together in window points. Scale image coordinates to logicalWidth,logicalHeight and add offsetX,offsetY.",
+             ["snapshot":token,"x":point,"y":point,"width":extent,"height":extent],
+             readOnly:true, optional:["x","y","width","height"]),
         Tool("desk_click_at", "Use the system pointer to click at x,y in logical points from the window top left. Confirm visually before using. Reinspect to verify.",
              position.merging(["button":["type":"string","enum":["left","right"],"default":"left"],
                                "count":["type":"integer","minimum":1,"maximum":2,"default":1]]) { a,_ in a },
@@ -102,7 +105,7 @@ import ApplicationServices
             return try await ax.focus(window)
         case "desk_inspect":
             ax.invalidate()
-            return try ax.inspect(window, limit:args["limit"] as? Int ?? 180, previewNodes:args["previewNodes"] as? Int)
+            return try ax.inspect(window, mode:args["mode"] as? String ?? "full", limit:args["limit"] as? Int ?? 180, previewNodes:args["previewNodes"] as? Int)
         case "desk_action":
             let action = args["action"] as! String
             guard (action == "setValue") == (args["text"] != nil) else {

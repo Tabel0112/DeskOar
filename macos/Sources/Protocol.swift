@@ -28,6 +28,12 @@ struct Tool {
         guard Set(args.keys).isSubset(of: fields.keys), Set(fields.keys).subtracting(optional).isSubset(of: args.keys) else {
             return "Expected only these arguments: \(fields.keys.sorted().joined(separator: ", "))."
         }
+        if name == "desk_screenshot", args.count != 1 && args.count != 5 {
+            return "Supply all of x, y, width and height for a crop or omit all four."
+        }
+        if name == "desk_inspect", args["mode"] as? String == "tabs", args["previewNodes"] != nil {
+            return "previewNodes is available only for full and read inspections."
+        }
         for (key, spec) in fields where args[key] != nil {
             let error = "Invalid \(key) for \(name). Check the input schema."
             switch spec["type"] as? String {
@@ -58,7 +64,7 @@ struct Tool {
 private let target: Object = ["type": "string", "enum": ["demo", "calculator"]]
 private let editor: Object = ["type": "string", "enum": ["demo", "textedit"], "default": "demo"]
 private let webID: Object = ["type": "string", "minLength": 1, "maxLength": 160]
-let macDeskVersion = "0.6.0"
+let macDeskVersion = "0.7.0"
 @MainActor private let coreTools = DesktopTools.tools + [
     Tool("status", "Check version, mode, pause state and macOS permissions without prompting.", readOnly:true),
     Tool("desk_stop", "Cancel active and queued work on this connection, invalidate desktop handles and pause. Cannot undo sent events."),
