@@ -14,9 +14,14 @@ static class HostedPanel
     static Element Find(string name) => root.FindFirst(TreeScope.Descendants,
         new PropertyCondition(Element.NameProperty,name));
     static string Notice() {
-        var control=Find("Activity") ?? Find("操作提示");
-        return control!=null && control.TryGetCurrentPattern(ValuePattern.Pattern,out var value)
-            ? ((ValuePattern)value).Current.Value : "";
+        var control=Find("Activity") ?? Find("操作提示") ?? root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(Element.ControlTypeProperty,ControlType.Edit));
+        if (control==null) return "";
+        if (control.TryGetCurrentPattern(ValuePattern.Pattern,out var value))
+            return ((ValuePattern)value).Current.Value;
+        if (control.TryGetCurrentPattern(TextPattern.Pattern,out var text))
+            return ((TextPattern)text).DocumentRange.GetText(512);
+        return "";
     }
     static void Wait(string step,Func<bool> check) {
         Console.WriteLine("Checking "+step);
@@ -36,6 +41,7 @@ static class HostedPanel
     static int Main() {
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
             Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows") return 2;
+        Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         var config=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
         var home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MacDesk");
         var shortcut=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"MacDesk 控制台.lnk");
@@ -51,10 +57,14 @@ static class HostedPanel
             var timed=(TogglePattern)Find("Limit access to 2 hours. Otherwise it stays on until paused.").GetCurrentPattern(TogglePattern.Pattern);
             if (timed.Current.ToggleState==ToggleState.Off) timed.Toggle();
             Click("Install and enable");
-            Wait("installation",()=>Notice().StartsWith("Setup failed") || Find("Self-test")?.Current.IsEnabled==true);
+            Wait("installation",()=>Notice().StartsWith("Setup failed") || Find("Enabled")!=null);
+            Wait("service",()=>Notice().StartsWith("Setup failed") || Find("Self-test")?.Current.IsEnabled==true);
             Console.WriteLine(Notice());
-            if (!File.Exists(shortcut) || !File.Exists(Path.Combine(config,"config.toml")) ||
-                Find("Self-test")?.Current.IsEnabled!=true) throw new Exception("Incomplete installation");
+            var linked=File.Exists(shortcut);
+            Console.WriteLine("Shortcut present: "+linked);
+            if (!File.Exists(Path.Combine(config,"config.toml"))) throw new Exception("Missing Codex settings");
+            if (!File.Exists(Path.Combine(home,"desktop-0.6.0.permit"))) throw new Exception("Missing permit");
+            if (Find("Self-test")?.Current.IsEnabled!=true) throw new Exception("Self-test disabled");
             Click("Self-test");
             Wait("search readback",()=>Notice().StartsWith("Self-test "));
             Console.WriteLine(Notice());
@@ -77,10 +87,19 @@ static class HostedPanel
             }
             if (!panel.WaitForExit(10000) || File.Exists(shortcut) || Directory.GetFiles(home,"*.exe").Length>0)
                 throw new Exception("Uninstall did not finish");
+            if (!linked) throw new Exception("Missing shortcut");
             Console.WriteLine("PASS language switch, global pause and native uninstall");
             return 0;
         } catch(Exception e) {
             Console.Error.WriteLine(e);
+            Console.Error.WriteLine("Panel exit: "+(panel.HasExited ? panel.ExitCode.ToString() : "running"));
+            Console.Error.WriteLine("Home exists: "+Directory.Exists(home)+", link: "+File.Exists(shortcut)+
+                ", settings: "+File.Exists(Path.Combine(config,"config.toml")));
+            if (!panel.HasExited && root!=null) {
+                Console.WriteLine("Notice: "+Notice());
+                foreach(Element item in root.FindAll(TreeScope.Descendants,Condition.TrueCondition))
+                    Console.WriteLine(item.Current.ControlType.ProgrammaticName+" "+item.Current.Name+" "+item.Current.IsEnabled);
+            }
             return 1;
         } finally {
             if (!panel.HasExited) panel.CloseMainWindow();
