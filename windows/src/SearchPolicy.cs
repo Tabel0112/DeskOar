@@ -60,8 +60,9 @@ namespace DeskOar
                 cancel.ThrowIfCancellationRequested();
                 invoke=prepare(query,true);
                 cancel.ThrowIfCancellationRequested();
-            } catch (Exception) when (wrote) {
-                throw new DeskError("SEARCH_PARTIAL","The field write returned, but verification or submission was interrupted. Inspect again.","partial");
+            } catch (Exception e) when (wrote) {
+                string code=(e as DeskError)?.Code ?? (e is OperationCanceledException ? "CANCELLED" : "PROVIDER_UNAVAILABLE");
+                throw new DeskError("SEARCH_PARTIAL","Field write returned. Verification stopped ("+code+"). No submit sent. Inspect again.","partial");
             }
             try { invoke(); }
             catch (Exception) {

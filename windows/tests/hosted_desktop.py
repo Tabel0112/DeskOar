@@ -198,6 +198,8 @@ def run(stack, c, url):
     read("Desktop sample")
     print("PASS Ctrl+Tab, Edge reading and focus back to Chrome",flush=True)
     _, window = visit(stack, c, "chrome", [url + "/catalog"])
+    # Match the macOS startup grace period before the untimed warmup.
+    time.sleep(2.4)
     catalog(c, window, url)
     def reject(code, **args):
         return c.call("desk_dom", code, **args)

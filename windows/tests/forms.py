@@ -49,9 +49,21 @@ class ValuePattern {
     public static object Pattern=new object();
     public string Value;
     public bool IsReadOnly;
-    public ValuePattern Current=>this;
+    string pending;
+    int delay;
+    public ValuePattern Current {
+        get {
+            if (pending!=null && --delay==0) { Value=pending; pending=null; }
+            return this;
+        }
+    }
     public void SetValue(string v) {
-        Value=v; Fixture.writes++;
+        Fixture.writes++;
+        if (Fixture.mode=="delayedEcho" || Fixture.mode=="noEcho") {
+            pending=v; delay=Fixture.mode=="noEcho" ? 1000 : 3;
+            return;
+        }
+        Value=v;
         if(Fixture.mode=="newButton") Fixture.group.Add(ControlType.Button,"搜索");
         if(Fixture.mode=="focusStolen") Element.FocusedElement=Fixture.doc;
         if(Fixture.mode=="rewritten") Value=v+"!";
@@ -635,7 +647,10 @@ def check_actions(command):
     with session(command, "changed") as c:
         submit(c, inspect(c), "FIELD_CHANGED")
         counts(c, 0, 0)
-    for scenario in ("newButton", "rewritten"):
+    with session(command,"delayedEcho") as c:
+        assert submit(c)["submitted"]
+        counts(c,1,1)
+    for scenario in ("newButton", "rewritten", "noEcho"):
         with session(command, scenario) as c:
             assert submit(c, error="SEARCH_PARTIAL")["outcome"] == "partial"
             counts(c, 1, 0)

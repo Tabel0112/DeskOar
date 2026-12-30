@@ -177,8 +177,24 @@ namespace DeskOar
                 CheckPermission(cancel);
                 return value;
             }
+            // Chromium can acknowledge SetValue before UIA exposes the edit.
+            // Wait only while this exact field reports its original text. The
+            // normal group, page, field and focus checks still run before submit.
+            void AwaitEcho() {
+                foreach (int delay in new[]{15,30,60,90}) {
+                    CheckPermission(cancel);
+                    if (!s.Window.Front || field.Element.Current.IsPassword ||
+                        !field.Element.Current.IsEnabled || !InWindow(field.Element,s)) throw Changed();
+                    var live=(ValuePattern)field.Element.GetCurrentPattern(ValuePattern.Pattern);
+                    string current=live.Current.Value;
+                    if (current==query) return;
+                    if (current!=field.Value) throw Changed();
+                    cancel.WaitHandle.WaitOne(delay);
+                }
+            }
             bool focused=false;
             bool written=SearchPolicy.Run(field.Value,query,(expected,submit)=>{
+                if (submit && field.Web && field.Value!=query && mode!="live") AwaitEcho();
                 var invoke=submit && mode=="button" ?
                     (InvokePattern)button.Element.GetCurrentPattern(InvokePattern.Pattern) : null;
                 var value=Recheck(expected,submit);
