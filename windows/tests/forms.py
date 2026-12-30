@@ -85,6 +85,7 @@ class InvokePattern {
         var doc=Fixture.doc;
         switch(Fixture.mode) {
             case "titleAfter": doc.value.Value="https://example.invalid/after"; goto case "result";
+            case "providerTransient": case "providerPermanent":
             case "result": doc.Add(ControlType.Hyperlink,title); break;
             case "native": doc.Add(ControlType.ListItem,title); break;
             case "replaced": doc.IsOffscreen=true; break;
@@ -115,7 +116,14 @@ class InvokePattern {
 }
 class Element {
     public static Element root,FocusedElement;
-    public static Element FromHandle(IntPtr hwnd)=>root;
+    public static Element FromHandle(IntPtr hwnd){
+        if (Fixture.invokes>0 && Fixture.mode.StartsWith("provider") &&
+            (Fixture.slowScans==0 || Fixture.mode=="providerPermanent")) {
+            Fixture.slowScans++;
+            throw new ElementNotAvailableException();
+        }
+        return root;
+    }
     public Element first,last,next,parent;
     public Rect BoundingRectangle=new Rect();
     public ControlType ControlType;
@@ -713,6 +721,18 @@ def check_after(command):
             d=submit(c,after="read",waitFor="观测指南")
             assert d["accepted"] and not d["matched"] and "view" not in d and d["observationError"]==code, d
             counts(c,1,1)
+    for scenario,budget,failures in [("providerTransient",1200,1),("providerPermanent",1200,2),("providerTransient",0,1)]:
+        with session(command,scenario) as c:
+            view=inspect(c,"full")
+            d=c.call("desk_action",snapshot=view["snapshot"],id=view["searchPairs"][0]["button"],
+                     action="press",after="full",waitFor="观测指南",waitMs=budget)
+            if scenario=="providerTransient" and budget:
+                assert d["matched"] and d["view"]["retried"],d
+            else:
+                assert not d["matched"] and d["observationError"]=="DESKTOP_UNAVAILABLE" and "view" not in d,d
+            assert c.call("status")["slowScans"]==failures,scenario
+            counts(c,0,1)
+    print("PASS bounded read recovery after UIA provider failure without replay")
     with session(command,"plain") as c:
         view=inspect(c,"full")
         action=dict(snapshot=view["snapshot"],id=view["searchPairs"][0]["button"],action="press")

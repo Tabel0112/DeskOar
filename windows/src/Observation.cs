@@ -45,11 +45,27 @@ namespace DeskOar
             string needle=request.TryGetValue("waitFor",out object value) ? (string)value : null;
             int budget=request.TryGetValue("waitMs",out value) ? (int)value : needle!=null ? 1400 : 0;
             if (needle==null && budget>0) cancel.WaitHandle.WaitOne(budget);
+            bool retriedProvider=false;
             for (int pass=0; ; pass++) {
                 long started=clock.ElapsedMilliseconds;
                 CheckPermission(cancel);
                 latest=null;
-                var view=Inspect(w,request,cancel,out var observed);
+                Map view;
+                Snapshot observed;
+                try {
+                    view=Inspect(w,request,cancel,out observed);
+                } catch (Exception ex) when (needle!=null && !retriedProvider &&
+                    (ex is ElementNotAvailableException || ex is InvalidOperationException ||
+                     ex is System.Runtime.InteropServices.COMException)) {
+                    // A renderer may detach an element mid-read. Discard partial
+                    // state. Never re-enter the caller that dispatched the action.
+                    latest=null;
+                    CheckPermission(cancel);
+                    if (!w.Front || !NextPoll(clock,started,pass,budget,cancel) || !w.Front) throw;
+                    retriedProvider=true;
+                    continue;
+                }
+                if (retriedProvider) view["retried"]=true;
                 // Never retry a context mismatch as a transient renderer change.
                 check?.Invoke(observed);
                 CheckPermission(cancel);
