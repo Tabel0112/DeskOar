@@ -32,3 +32,5 @@ Keep real desktop tests serial. Never type or switch windows during those tests.
 ## Release process
 
 A version tag matching the Windows assembly triggers the same platform checks as the main branch. The release job depends on both platforms, checks the Windows artifact digest and publishes the tested installer with a checksum. The macOS release is source-only.
+
+If a platform runner was unavailable, maintainers can publish a previously verified build by updating `.github/releases/verified.json` on main. The workflow checks both successful platform jobs against the tagged source trees, requires the Windows job to match the entire tagged commit, and verifies both the artifact digest and installer checksum. It never rebuilds the executable.
