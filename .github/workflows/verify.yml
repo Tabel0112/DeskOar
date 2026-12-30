@@ -38,8 +38,9 @@ jobs:
       - name: Test packaged stdio server
         run: python -B tests/protocol.py build/MacDesk-Setup.exe --mcp
       - name: Install and exercise the Windows panel
-        shell: powershell
-        run: ./tests/HostedPanel.ps1
+        run: |
+          python -B build.py panel-test
+          ./build/HostedPanel.exe
       - name: Package the tested executable
         run: |
           $exe = 'build/MacDesk-Setup.exe'

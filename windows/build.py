@@ -19,6 +19,8 @@ elif mode=='install-test':
     args+=['-out:build/InstallTests.exe','src/Registration.cs','src/Installation.cs','src/LocalGate.cs','src/Protocol.cs','tests/InstallTests.cs']
 elif mode=='focus-test':
     args+=['-out:build/FocusTests.exe','src/Protocol.cs','src/Foreground.cs','tests/FocusTests.cs']
+elif mode=='panel-test':
+    args+=['-out:build/HostedPanel.exe','tests/HostedPanel.cs']
 elif mode=='release-test':
     args+=['-out:build/ReleaseProbe.exe','tests/ReleaseProbe.cs']
 elif mode=='search-test':
@@ -27,5 +29,5 @@ elif mode=='setup':
     args+=['-target:winexe','-out:build/MacDesk-Setup.exe','-win32manifest:app.manifest','-win32icon:MacDesk.ico']
     args+=sorted(str(f) for f in Path('src').glob('*.cs'))
 else:
-    sys.exit('Expected setup, config, focus-test, install-test, search-test, release-test or fake')
+    sys.exit('Expected setup, config, focus-test, install-test, panel-test, search-test, release-test or fake')
 subprocess.run(args,check=True)
