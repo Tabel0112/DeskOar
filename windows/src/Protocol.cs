@@ -49,9 +49,9 @@ namespace MacDesk
 
     internal sealed class Protocol
     {
-        internal const string Version = "0.6.0";
+        internal const string Version = "0.7.0";
         static readonly string[] Versions = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" };
-        const string Instructions = "Use authorized targets only. Stop on human verification. desk_apps can return the active window ID and title. " +
+        const string Instructions = "Use authorized targets only. Stop on human verification. Use desk_apps for window IDs. For text use desk_inspect mode=read. For appearance inspect in full mode then request desk_screenshot. " +
             "For a focused native form use desk_search(window,query). For web forms include the authorized expectedOrigin or inspect first. " +
             "Use returned searchPairs when selection is required. Never re-submit just to wait. Inspect the window to verify results. " +
             "List apps and windows for other tasks. If focused, inspect directly. Otherwise first tell the user to switch to the target during desk_focus if it flashes, without replying. Use a fresh snapshot per action. " +
@@ -120,8 +120,8 @@ namespace MacDesk
                 "return enter tab space escape delete backspace left right up down home end pageup pagedown".Split(' '));
             yield return new Tool("status", "Check version, localAccess, localPaused and connectionPaused. If the panel version differs, restart the client. Only a connection pause can be resumed here.", true);
             yield return new Tool("desk_apps", "List GUI apps and the active window ID for desk_inspect or desk_search. Window titles cannot identify a website.", true);
-            yield return new Tool("desk_open_app", "Open a supported application by name. Check desk_apps for the actual process.", false,
-                new Map { ["app"] = Choice("notepad", "calculator", "paint", "explorer", "edge", "chrome") });
+            yield return new Tool("desk_open_app", "Launch a listed app from standard locations. Prefer desk_apps for running apps. Check desk_apps for the actual process.", false,
+                new Map { ["app"] = Choice("notepad", "calculator", "paint", "explorer", "edge", "chrome", "wechat") });
             yield return new Tool("desk_open_url", "Open an authorized HTTP(S) URL. Verify the page separately.", false,
                 new Map { ["url"] = Text(1, 8192), ["browser"] = Default(Choice("default", "chrome", "edge"), "default") }, "browser");
             yield return new Tool("desk_search", "Search a focused form. Provide query and either window (automatic unique pair) OR snapshot + field + button IDs from searchPairs. With window, provide expectedOrigin for web forms (e.g. https://example.org) and omit it for native forms. Check the field origin before selecting a pair. To replace a prior search supply exact expectedPrevious only with authorization. Reads back then submits once and observes briefly. waitMs=0 skips observation. If accepted=false choose a pair or inspect; never replay a submission.", false,
@@ -132,13 +132,14 @@ namespace MacDesk
                 new Map { ["pid"] = Number(1, int.MaxValue) });
             yield return new Tool("desk_focus", "Only for an unfocused window. Tell the user beforehand to select that window via Alt+Tab if it flashes. Waits up to 15s for manual activation. Do not retry automatically on FOCUS_TIMEOUT. Inspect after success.", false,
                 new Map { ["window"] = Text() });
-            yield return new Tool("desk_inspect", "Inspect a focused window. mode=search returns compact searchPairs with IDs valid only for desk_search. Full mode supports other actions. previewNodes has no actionable IDs. Reinspect after each action.", true,
+            yield return new Tool("desk_inspect", "Inspect a focused window. read returns visible text without handles. tabs lists tab controls for press only. search returns pairs for desk_search. full supports all actions. previewNodes in full gives a read-only preview. Reinspect after an action.", true,
                 new Map { ["window"] = Text(), ["limit"] = Default(Number(1, 500), 180), ["previewNodes"] = Number(1, 1500),
-                    ["mode"]=Default(Choice("full","search"),"full") }, "limit", "previewNodes","mode");
+                    ["mode"]=Default(Choice("full","search","read","tabs"),"full") }, "limit", "previewNodes","mode");
             yield return new Tool("desk_action", "Use a listed control action. Only setValue requires text and replaces the whole value. Inspect to verify.", false,
                 new Map { ["snapshot"] = Text(), ["id"] = Text(), ["action"] = Choice("press", "focus", "setValue"), ["text"] = Text(0, 8192) }, "text");
-            yield return new Tool("desk_screenshot", "Capture the inspected window as PNG. Scale image coordinates to logicalWidth and logicalHeight before clicking.", true,
-                new Map { ["snapshot"] = Text() });
+            yield return new Tool("desk_screenshot", "PNG of the inspected window or a region. Supply all of x,y,width,height in window units for detail. Scale image coordinates to logicalWidth/Height then add offsetX/Y before clicking.", true,
+                new Map { ["snapshot"]=Text(), ["x"]=Number(0,65535), ["y"]=Number(0,65535),
+                    ["width"]=Number(1,65535), ["height"]=Number(1,65535) }, "x","y","width","height");
             yield return new Tool("desk_click_at", "Click relative to the top left of the window. Verify the target visually before clicking.", false,
                 new Map { ["snapshot"] = Text(), ["x"] = Number(0, 65535), ["y"] = Number(0, 65535),
                           ["button"] = Default(Choice("left", "right"), "left"), ["count"] = Default(Number(1, 2), 1) }, "button", "count");
@@ -240,8 +241,10 @@ namespace MacDesk
                             throw new DeskError("INVALID_ARGUMENT","Only a known prior search term can be replaced.");
                     }
                 }
-                if (Name=="desk_inspect" && args.ContainsKey("previewNodes") && (string)args["mode"]=="search")
-                    throw new DeskError("INVALID_ARGUMENT","Choose either a preview or search mode.");
+                if (Name=="desk_inspect" && args.ContainsKey("previewNodes") && (string)args["mode"]!="full")
+                    throw new DeskError("INVALID_ARGUMENT","previewNodes requires full mode.");
+                if (Name=="desk_screenshot" && args.Count!=1 && args.Count!=5)
+                    throw new DeskError("INVALID_ARGUMENT","Provide x, y, width and height together.");
                 if (Name == "desk_scroll" && (int)args["pixels"] == 0)
                     throw new DeskError("INVALID_ARGUMENT", "Scroll distance must be nonzero.");
                 if (Name == "desk_key" && args.ContainsKey("modifiers"))

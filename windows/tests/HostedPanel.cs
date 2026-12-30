@@ -38,9 +38,24 @@ static class HostedPanel
         ((InvokePattern)Find(name).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
     }
     [MTAThread]
-    static int Main() {
+    static int Main(string[] args) {
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
             Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows") return 2;
+        if (args.Length==1 && args[0]=="check-png") {
+            using (var stream=Console.OpenStandardInput())
+            using (var bmp=new System.Drawing.Bitmap(stream)) {
+                if (bmp.Width!=140 || bmp.Height!=54) throw new Exception("Wrong crop size");
+                // Check page pixels, not just the PNG header or browser chrome.
+                int hits=0;
+                for (int y=0;y<bmp.Height;y+=3)
+                    for (int x=0;x<bmp.Width;x+=3) {
+                        var c=bmp.GetPixel(x,y);
+                        if (c.G>110 && c.B>90 && c.R<50) hits++;
+                    }
+                if (hits<200) throw new Exception("Test page missing from capture");
+                return 0;
+            }
+        }
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         var config=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
         var home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MacDesk");
@@ -63,12 +78,15 @@ static class HostedPanel
             var linked=File.Exists(shortcut);
             Console.WriteLine("Shortcut present: "+linked);
             if (!File.Exists(Path.Combine(config,"config.toml"))) throw new Exception("Missing Codex settings");
-            if (!File.Exists(Path.Combine(home,"desktop-0.6.0.permit"))) throw new Exception("Missing permit");
+            if (!File.Exists(Path.Combine(home,"desktop-0.7.0.permit"))) throw new Exception("Missing permit");
             if (Find("Self-test")?.Current.IsEnabled!=true) throw new Exception("Self-test disabled");
             Click("Self-test");
             Wait("search readback",()=>Notice().StartsWith("Self-test "));
             Console.WriteLine(Notice());
             if (!Notice().StartsWith("Self-test passed")) throw new Exception("Self-test failed");
+            using (var test=Process.Start(new ProcessStartInfo("python","-B tests/hosted_desktop.py") {UseShellExecute=false})) {
+                if (!test.WaitForExit(180000) || test.ExitCode!=0) throw new Exception("Desktop checks failed");
+            }
             Click("简体中文");
             Click("立即暂停");
             Wait("global pause",()=>Find("桌面控制已暂停")!=null);

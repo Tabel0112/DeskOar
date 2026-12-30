@@ -21,6 +21,7 @@ ORIGIN = "https://example.invalid"
 SHIM = r"""
 using System;
 using System.Linq;
+using System.IO;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -40,7 +41,7 @@ class ControlType {
     public static ControlType Edit=new ControlType("Edit"), ComboBox=new ControlType("ComboBox"),
         Button=new ControlType("Button"), Document=new ControlType("Document"), Pane=new ControlType("Pane"),
         Hyperlink=new ControlType("Hyperlink"), Text=new ControlType("Text"), ListItem=new ControlType("ListItem"),
-        DataItem=new ControlType("DataItem");
+        DataItem=new ControlType("DataItem"), TabItem=new ControlType("TabItem");
 }
 class ValuePattern {
     public static object Pattern=new object();
@@ -69,8 +70,9 @@ class TogglePattern {
 class SelectionItemPattern {
     public static object Pattern=new object();
     public SelectionItemPattern Current=>this;
-    public bool IsSelected=>false;
-    public void Select(){ throw new Exception(); }
+    public static int IsSelectedProperty=4;
+    public Element element;
+    public void Select(){ element.selected=true; Fixture.selections++; }
 }
 class InvokePattern {
     public static object Pattern=new object();
@@ -112,12 +114,13 @@ class Element {
     public Element first,last,next,parent;
     public Rect BoundingRectangle=new Rect();
     public ControlType ControlType;
-    public bool IsPassword,IsEnabled=true,IsOffscreen,IsKeyboardFocusable=true;
+    public bool selected,IsPassword,IsEnabled=true,IsOffscreen,IsKeyboardFocusable=true;
     public string Name;
     public ValuePattern value;
     public Element Cached=>this;
     public Element Current=>this;
     public Element GetUpdatedCache(int m)=>this;
+    public void SetFocus(){ throw new Exception(); }
     public Element Add(ControlType type,string name,string val=null) {
         var e=new Element{ControlType=type,Name=name,parent=this};
         if(val!=null)e.value=new ValuePattern{Value=val,IsReadOnly=type==ControlType.Document};
@@ -125,10 +128,19 @@ class Element {
         last=e;
         return e;
     }
-    public object GetCurrentPattern(object type)=>type==InvokePattern.Pattern?(object)new InvokePattern():value;
+    public object GetCurrentPattern(object type){
+        if(type==SelectionItemPattern.Pattern) return new SelectionItemPattern{element=this};
+        if(type==InvokePattern.Pattern) return new InvokePattern();
+        if(ControlType!=ControlType.Document) Fixture.valueRequests++;
+        return value;
+    }
     public bool TryGetCurrentPattern(object key,out object result){result=GetCurrentPattern(key);return result!=null;}
     public static int IsInvokePatternAvailableProperty=1,IsTogglePatternAvailableProperty=2,IsSelectionItemPatternAvailableProperty=3;
-    public bool GetCachedPropertyValue(int key)=>key==1 && (ControlType==ControlType.Button || ControlType==ControlType.Hyperlink);
+    public object GetCachedPropertyValue(int key,bool ignoreDefault=false){
+        if(key==4)return selected;
+        if(key==3)return ControlType==ControlType.TabItem;
+        return key==1 && (ControlType==ControlType.Button || ControlType==ControlType.Hyperlink);
+    }
 }
 class ElementNotAvailableException:Exception{}
 class TreeWalker {
@@ -150,10 +162,10 @@ class TreeWalker {
     public Element GetParent(Element e){Fixture.parents++;return e.parent;}
 }
 class Fixture:IDesktop {
-    public static int steps,parents,writes,invokes,fallbacks,emptyPasses;
+    public static int steps,parents,writes,invokes,fallbacks,emptyPasses,selections,valueRequests;
     public static string mode;
     public static bool front=true;
-    public static Element doc,group,field;
+    public static Element doc,group,field,tab;
     static Element loading,placeholder;
     static int reads;
     internal static void StartLoading(string title){
@@ -172,8 +184,10 @@ class Fixture:IDesktop {
         if(name=="status") {
             result["steps"]=steps; result["parents"]=parents; result["writes"]=writes;
             result["invokes"]=invokes; result["fallbacks"]=fallbacks;
+            result["selections"]=selections; result["valueRequests"]=valueRequests;
         }
         if(name=="desk_inspect" && mode=="changed") field.value.Value="user draft";
+        if(name=="desk_inspect" && mode=="tabChanged") tab.Name="different";
         if(name=="desk_inspect" && mode=="stalePage") doc.value.Value+="other";
 
         return result;
@@ -182,6 +196,30 @@ class Fixture:IDesktop {
         mode=scenario;
         var root=Element.root=new Element{ControlType=ControlType.Pane,Name="Browser"};
         doc=mode=="native" ? root : root.Add(ControlType.Document,"Library","https://example.invalid/");
+        if(mode=="read"){
+            doc.value.Value="https://example.invalid/page?secret=a#secret";
+            root.Add(ControlType.Text,"Browser chrome");
+            doc.Add(ControlType.Text,"  标题  ");
+            doc.Add(ControlType.Hyperlink,"标题");
+            doc.Add(ControlType.Text,"https://example.invalid/article?secret=b");
+            doc.Add(ControlType.Text,"example.invalid/other#secret");
+            doc.Add(ControlType.Text,"secret hidden").IsOffscreen=true;
+            doc.Add(ControlType.Edit,"secret input","secret value").Add(ControlType.Text,"secret child");
+            var secure=doc.Add(ControlType.Pane,"secret pane");
+            secure.IsPassword=true;
+            secure.Add(ControlType.Text,"secret protected");
+        }
+        if(mode=="long")doc.Add(ControlType.Text,new string('a',511)+"😀");
+        if(mode=="tabs" || mode=="tabChanged" || mode=="stalePage") {
+            var bar=root.Add(ControlType.Pane,"Tab strip");
+            bar.Add(ControlType.TabItem,"初始页面").selected=true;
+            tab=bar.Add(ControlType.TabItem,"https://example.invalid/next?secret=1");
+            bar.Add(ControlType.TabItem,"secret hidden").IsOffscreen=true;
+            bar.Add(ControlType.TabItem,"secret password").IsPassword=true;
+            bar.Add(ControlType.TabItem,"Unavailable").IsEnabled=false;
+            doc.Add(ControlType.TabItem,"secret web widget");
+            if(mode=="tabs")for(int i=0;i<1500;i++) doc.Add(ControlType.Text,"Body"+i);
+        }
         if(mode=="late") for(int i=0;i<190;i++) doc.Add(ControlType.Button,"项目"+i);
         group=doc.Add(ControlType.Pane,"Search group");
         var left=mode=="split" || mode=="wrapped" ? group.Add(ControlType.Pane,"Left") : group;
@@ -221,7 +259,7 @@ class Fixture:IDesktop {
 }
 internal sealed partial class WindowsDesktop:IDesktop {
     class Window {
-        public bool Front=>Fixture.front;
+        public bool Front=>Fixture.front && GetForegroundWindow()==Handle;
         public string Title=>Fixture.mode=="switched" ? "另一个标签页" : "模拟网页";
         public string ListedTitle="模拟网页";
         public Stopwatch ListedAge=Stopwatch.StartNew();
@@ -229,30 +267,37 @@ internal sealed partial class WindowsDesktop:IDesktop {
         public Rect Frame=new Rect{Width=1600,Height=900};
         public IntPtr Handle=new IntPtr(1);
         public int Pid=1;
-        public string Id="w";
+        public string Id=Token();
     }
-    static int Metadata()=>1;
+    static int Metadata(string mode="full")=>1;
     static void Ready(Snapshot s,CancellationToken c)=>c.ThrowIfCancellationRequested();
     static bool Same(Element a,Element b)=>a!=null && a==b;
     static Map Unexpected() { Fixture.fallbacks++; throw new DeskError("UNEXPECTED","Native fallback attempted"); }
-    static Map Launch(Map a,CancellationToken c)=>Unexpected();
+    static string Folder(Environment.SpecialFolder folder)=>Fixture.mode=="unc" ? @"\\host\share" : @"C:\Program Files";
+    static bool Exists(string path)=>path.EndsWith(Fixture.mode=="legacy" ? @"Tencent\WeChat\WeChat.exe" : @"Tencent\Weixin\Weixin.exe");
+    static Map Launch(Map a,CancellationToken c){
+        var start=PrepareLaunch(a,out string app);
+        return Data("file",start.FileName,"args",start.Arguments,"shell",start.UseShellExecute);
+    }
 
     static Map Focus(Window w,CancellationToken c)=>Unexpected();
-    static IntPtr GetForegroundWindow()=>new IntPtr(1);
+    static IntPtr GetForegroundWindow()=>Fixture.mode.StartsWith("background")?IntPtr.Zero:new IntPtr(1);
     static int GetWindowThreadProcessId(IntPtr hwnd,out int pid){pid=Process.GetCurrentProcess().Id;return 1;}
     static bool PrivateWindow(IntPtr hwnd)=>false;
     static bool IsWindowVisible(IntPtr hwnd)=>true;
     static bool IsIconic(IntPtr hwnd)=>false;
     static int DwmGetWindowAttribute(IntPtr hwnd,int attr,out int cloaked,int size){cloaked=0;return 0;}
-    static void EnumWindows(Func<IntPtr,IntPtr,bool> f,IntPtr state){f(new IntPtr(1),state);}
-    static Map Act(Snapshot s,Map a,CancellationToken c)=>Unexpected();
+    static void EnumWindows(Func<IntPtr,IntPtr,bool> f,IntPtr state){
+        f(new IntPtr(1),state);
+        if(Fixture.mode.EndsWith("Many"))f(new IntPtr(2),state);
+    }
     static Map Pointer(Snapshot s,Map a,CancellationToken c)=>Unexpected();
     static Map Keyboard(Snapshot s,Map a,CancellationToken c)=>Unexpected();
-    static Map Screenshot(Snapshot s,CancellationToken c)=>Unexpected();
+    static Map Screenshot(Snapshot s,Map a,CancellationToken c)=>Unexpected();
     static void Main(string[] args) {
         Fixture.Create(args[0]);
         var desktop=new WindowsDesktop(()=>true);
-        desktop.windows.Add("w",new Window());
+        desktop.windows.Add("w",new Window{Id="w"});
         Protocol.Run(new Fixture{ desktop=desktop });
     }
 """
@@ -262,12 +307,14 @@ def compile_fixture(directory):
     native = (src / "WindowsDesktop.cs").read_text(encoding="utf-8")
     # Keep the real snapshot lifecycle, dispatch, validation and inspection.
     section = native[native.index("        sealed class Node"):native.index("        static string Executable(")]
-    section += native[native.index("        static bool InWindow("):native.index("        static Map Act(")]
+    launch = native[native.index("        static string Executable("):native.index("        Map Launch(")]
+    section += launch.replace("Environment.GetFolderPath(", "Folder(").replace("File.Exists(", "Exists(")
+    section += native[native.index("        static bool InWindow("):native.rindex("    }")]
 
     fixture = directory / "Fixture.cs"
     fixture.write_text(SHIM + section + "}}", encoding="utf-8")
     sources = [fixture, src / "Protocol.cs", src / "SearchPolicy.cs", src / "Binding.cs"]
-    for name in ["WindowSearch.cs", "SearchFlow.cs"]:
+    for name in ["WindowSearch.cs", "SearchFlow.cs", "CompactInspect.cs"]:
         code = (src / name).read_text(encoding="utf-8")
         code = code.replace("using System.Windows.Automation;", "").replace("using System.Windows;", "")
         code = code.replace("using Element = System.Windows.Automation.AutomationElement;", "")
@@ -315,6 +362,75 @@ def submit(c, view=None, error=None, wait=0, origin=ORIGIN, **extra):
     if view is None and origin is not None:
         target["expectedOrigin"] = origin
     return c.call("desk_search", error, query=QUERY, waitMs=wait, **target, **extra)
+
+def check_compact(command):
+    with session(command, "read") as c:
+        d = c.call("desk_inspect", window="w", mode="read")
+        assert d["text"][:2] == ["标题", ORIGIN + "/article"] and "secret" not in str(d), d
+        assert "Browser chrome" not in d["text"] and d["url"] == ORIGIN + "/page"
+        assert not d["truncated"] and not {"snapshot", "controls", "id"} & d.keys()
+        assert c.call("status")["valueRequests"] == 0
+        full = inspect(c, "full")
+        d = c.call("desk_inspect", window="w", mode="read", limit=1)
+        assert d["text"] == ["标题"] and d["truncated"]
+        c.call("desk_screenshot", "STALE_SNAPSHOT", snapshot=full["snapshot"])
+    with session(command, "long") as c:
+        d = c.call("desk_inspect", window="w", mode="read")
+        assert d["truncated"] and not d["traversalTruncated"] and d["text"][0] == "a"*511
+    with session(command, "native") as c:
+        d = c.call("desk_inspect", window="w", mode="read")
+        assert "Find" in d["text"] and "Search field" not in d["text"]
+    with session(command, "dense") as c:
+        d = c.call("desk_inspect", window="w", mode="read", limit=15)
+        assert len(d["text"]) == 15 and d["traversalTruncated"] and d["visitedNodes"] < 25
+        assert c.call("status")["valueRequests"] == 0
+        print("Dense fixture read:", d["visitedNodes"], "visited nodes for 15 labels")
+    with session(command, "tabs") as c:
+        tabs = lambda: c.call("desk_inspect", window="w", mode="tabs")
+        d = tabs()
+        assert not d["truncated"] and len(d["controls"]) == 3 and d["visitedNodes"] < 10, d
+        assert "secret" not in str(d)
+        initial, target, disabled = d["controls"]
+        assert initial["selected"] and not target["selected"]
+        assert target["actions"] == ["press"] and disabled["actions"] == []
+        args = dict(snapshot=d["snapshot"], id=target["id"], action="press")
+        assert c.call("desk_action", **args)["accepted"]
+        c.call("desk_action", "STALE_SNAPSHOT", **args)
+        assert tabs()["controls"][1]["selected"]
+        c.call("desk_screenshot", "STALE_SNAPSHOT", snapshot=tabs()["snapshot"])
+        d = tabs()
+        c.call("desk_action", "ACTION_UNAVAILABLE", snapshot=d["snapshot"], id=d["controls"][0]["id"], action="focus")
+        d = c.call("desk_inspect", window="w", mode="tabs", limit=1)
+        assert d["truncated"] and len(d["controls"]) == 1
+        assert c.call("status")["selections"] == 1
+        counts(c, 0, 0)
+    for mode in ("tabChanged", "stalePage"):
+        with session(command, mode) as c:
+            d = c.call("desk_inspect", window="w", mode="tabs")
+            c.call("desk_action", "TARGET_CHANGED", snapshot=d["snapshot"], id=d["controls"][1]["id"], action="press")
+            assert c.call("status")["selections"] == 0
+    print("PASS visible UIA labels, protected subtrees, tab-only selection, stale tab and document")
+
+def check_apps(command):
+    for mode in ("background", "backgroundMany", "activeMany"):
+        with session(command, mode) as c:
+            app, = c.call("desk_apps")["apps"]
+            assert app["active"] == (mode == "activeMany")
+            if mode == "backgroundMany":
+                assert not {"window", "title"} & app.keys()
+            else:
+                assert app["window"] == c.call("desk_apps")["apps"][0]["window"] and app["title"] == "模拟网页"
+            listing = c.call("desk_windows", pid=app["pid"])
+            assert len(listing["windows"]) == (2 if mode.endswith("Many") else 1)
+            if "window" in app:
+                c.call("desk_inspect", "STALE_WINDOW", window=app["window"])
+    for mode, filename in (("plain", "Weixin.exe"), ("legacy", "WeChat.exe")):
+        with session(command, mode) as c:
+            launch = c.call("desk_open_app", app="wechat")
+            assert launch["file"].endswith(filename) and not launch["shell"] and launch["args"] == ""
+    with session(command, "unc") as c:
+        c.call("desk_open_app", "ACTION_UNAVAILABLE", app="wechat")
+    print("PASS active and sole background window IDs, ambiguity, fixed WeChat launch paths")
 
 def check_discovery(command):
     with session(command, "redacted") as c:
@@ -474,6 +590,8 @@ if __name__ == "__main__":
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="forms-", dir=ROOT / "build") as tmp:
         command = runtime + [str(compile_fixture(Path(tmp)))]
+        check_compact(command)
+        check_apps(command)
         check_discovery(command)
         check_origins(command)
         check_actions(command)

@@ -18,6 +18,7 @@ namespace MacDesk
         static bool NormalFile(string path) => File.Exists(path) && !Linked(Paths.Home) && !Linked(path);
         // 0.1.0–0.1.2 shared a path. Match each release only at its own install path.
         static readonly (string Path,long Size,string Hash)[] PreviousReleases = {
+            (Paths.V60Installed,153088,"cb37b85752ed858feee771830db48c69e022006bdab806762d79e5fe7d642d71"),
             (Paths.V31Installed,165888,"730ebbf903264129b47f959175dc1fd2748b89b308addd8b8cfe83bcf2682659"),
             (Paths.V30Installed,163840,"708a6008ad3d06377ac38a245051982ea2dda7f1269b73c416045a696444eee7"),
             (Paths.V20Installed,144384,"8936027066d0a494922bfa3ab5256c81bac039266804b7819074868b00c6e447"),

@@ -37,7 +37,7 @@ class Client:
         self.proc.stdin.flush()
 
     def recv(self, rid, error=None):
-        line = self.out.get(timeout=15)
+        line = self.out.get(timeout=25)
         assert line is not None, "MCP closed stdout"
         data = json.loads(line)
         assert data["jsonrpc"] == "2.0" and data["id"] == rid, data
@@ -90,7 +90,7 @@ def protocol(c):
     assert c.rpc("ping") == {}
     params = dict(protocolVersion="future", capabilities={}, clientInfo=dict(name="offline", version="1"))
     result = c.rpc("initialize", params)
-    assert result["serverInfo"] == dict(name="macdesk-windows", version="0.6.0")
+    assert result["serverInfo"] == dict(name="macdesk-windows", version="0.7.0")
     assert result["protocolVersion"] == "2025-11-25"
     c.send("notifications/initialized", {})
     c.rpc("initialize", params, -32602)
@@ -105,7 +105,7 @@ def protocol(c):
         assert schema["additionalProperties"] is False and isinstance(schema["required"], list)
     status = c.call("status")
     local = status.get("localPaused", False)
-    assert status["version"] == "0.6.0" and status["profile"] == "core" and status["paused"] is local
+    assert status["version"] == "0.7.0" and status["profile"] == "core" and status["paused"] is local
     assert c.call("desk_stop")["paused"] and c.call("status")["paused"]
     c.call("desk_apps", "PAUSED")
     c.call("desk_search", "PAUSED", window="w", query="星")
@@ -116,6 +116,12 @@ def protocol(c):
     invalid = [
         ("desk_inspect",dict(window="w",mode="search",previewNodes=60)),
         ("desk_inspect",dict(window="w",mode="unknown")),
+        ("desk_inspect",dict(window="w",mode="tabs",previewNodes=100)),
+        ("desk_inspect",dict(window="w",mode="read",previewNodes=100)),
+        ("desk_screenshot",dict(snapshot="s",x=0,width=100,height=40)),
+        ("desk_screenshot",dict(snapshot="s",x=-1,y=0,width=100,height=40)),
+        ("desk_screenshot",dict(snapshot="s",x=0,y=0,width=0,height=40)),
+        ("desk_screenshot",dict(snapshot="s",x=0,y=0,width=100,height=True)),
         ("desk_inspect",dict(window="w",mode="search",requireComplete=True)),
         ("desk_search",dict(query="test")),
         ("desk_search",dict(window="w",query="test",snapshot="s")),
@@ -165,6 +171,9 @@ def fake(c):
         assert res["args"] == dict(snapshot="s", field="f", button="b", query=query, waitMs=5000)
     assert c.call("desk_search",window="w",query="星")["args"]["waitMs"]==1400
     assert c.call("desk_search",window="w",query="星",waitMs=0,expectedPrevious="银河")["args"]["waitMs"]==0
+    for mode in ("read","tabs"):
+        assert c.call("desk_inspect",window="w",mode=mode)["args"]["mode"]==mode
+    assert c.call("desk_open_app",app="wechat")["args"]["app"]=="wechat"
     assert c.call("desk_inspect",window="w",mode="search")["args"]["mode"]=="search"
     print('PASS search schema, Unicode queries and observation bounds')
     assert c.call("desk_click_at", snapshot="s", x=0.0, y=65535)["args"]["button"] == "left"

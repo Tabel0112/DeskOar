@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix="macdesk-codex-") as profile:
                 assert 'result' in msg, msg.get('error',{}).get('message','unknown')
                 return msg['result']
     try:
-        rpc('initialize',{'clientInfo':{'name':'macdesk_test','version':'0.6.0'},'capabilities':{'experimentalApi':True}})
+        rpc('initialize',{'clientInfo':{'name':'macdesk_test','version':'0.7.0'},'capabilities':{'experimentalApi':True}})
         rpc('initialized',{},True)
         tid=rpc('thread/start',{'ephemeral':True,'cwd':str(root)})['thread']['id']
         servers=rpc('mcpServerStatus/list',{'threadId':tid,'serverName':name})['data']
@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix="macdesk-codex-") as profile:
             return json.loads(reply['content'][0]['text'])
         status=call('status')
         print('status',status,flush=True)
-        assert status['version']=='0.6.0' and status['profile']=='core'
+        assert status['version']=='0.7.0' and status['profile']=='core'
         if expect_enabled: assert status['localAccess']=='enabled' and not status['paused']
         if fixture:
             app=next(row for row in call("desk_apps")["apps"] if row["active"])

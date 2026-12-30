@@ -28,9 +28,9 @@ class ConfigTests
         Reject(()=>r.Edit(r.Block().Replace("--mcp","--other"),false));
         Reject(()=>r.Edit(r.Block()+"new_key=true",false));
         Reject(()=>r.Edit(r.Block()+r.Block(),true));
-        var current=new Registration(config,r.Exe.Replace("MacDesk.exe","MacDesk-0.6.0.exe"));
+        var current=new Registration(config,r.Exe.Replace("MacDesk.exe","MacDesk-0.7.0.exe"));
         foreach (string legacy in new[]{"MacDesk.exe","MacDesk-0.1.3.exe","MacDesk-0.1.4.exe",
-            "MacDesk-0.1.5.exe","MacDesk-0.1.6.exe","MacDesk-0.1.7.exe","MacDesk-0.2.0.exe","MacDesk-0.3.0.exe","MacDesk-0.3.1.exe"})
+            "MacDesk-0.1.5.exe","MacDesk-0.1.6.exe","MacDesk-0.1.7.exe","MacDesk-0.2.0.exe","MacDesk-0.3.0.exe","MacDesk-0.3.1.exe","MacDesk-0.6.0.exe"})
         foreach (var newline in new[]{"\r\n","\n"}) {
             var previous=new Registration(config,r.Exe.Replace("MacDesk.exe",legacy));
             var head="\ufeff# 中文\r\n[other]\r\nlegacy = 'MacDesk.exe'\r\n";

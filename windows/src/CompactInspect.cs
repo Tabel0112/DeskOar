@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Windows.Automation;
+using Element = System.Windows.Automation.AutomationElement;
+using Map = System.Collections.Generic.Dictionary<string, object>;
+
+namespace MacDesk
+{
+    internal sealed partial class WindowsDesktop
+    {
+        static Node TabInfo(Element e, Snapshot s)
+        {
+            var n=VisibleInfo(e,s,false);
+            if (n.Role==ControlType.TabItem && n.Enabled && n.Visible && !n.Secure &&
+                true.Equals(e.GetCachedPropertyValue(Element.IsSelectionItemPatternAvailableProperty))) {
+                n.Press="select";
+                n.Actions.Add("press");
+            }
+            return n;
+        }
+
+        // Read UIA names only. Prefer visible page content over browser toolbars.
+        // A tabs snapshot omits page descendants and cannot authorize pixel input.
+        Map CompactInspect(Window w,string mode,int limit,CancellationToken cancel)
+        {
+            bool tabs=mode=="tabs";
+            var s=new Snapshot { Window=w, TabsOnly=tabs, Frame=w.Frame, Title=w.Title, Root=Element.FromHandle(w.Handle) };
+            var walker=TreeWalker.ControlViewWalker;
+            var metadata=Metadata(mode);
+            var native=new Queue<Node>();
+            var pages=new Queue<Node>();
+            native.Enqueue(new Node { Element=s.Root });
+            var controls=new List<Map>();
+            var text=new List<string>();
+            var seen=new HashSet<string>(StringComparer.Ordinal);
+            bool partial=false, clipped=false, stop=false;
+            int visited=0;
+            while (!stop && (pages.Count!=0 || native.Count!=0)) {
+                cancel.ThrowIfCancellationRequested();
+                if (visited>=1500 || s.Age.ElapsedMilliseconds>=5000) { partial=true; break; }
+                var parent=pages.Count!=0 ? pages.Dequeue() : native.Dequeue();
+                try {
+                    for (var child=walker.GetFirstChild(parent.Element,metadata); child!=null;
+                         child=walker.GetNextSibling(child,metadata)) {
+                        cancel.ThrowIfCancellationRequested();
+                        if (visited>=1500 || s.Age.ElapsedMilliseconds>=5000) { partial=stop=true; break; }
+                        visited++;
+                        var n=tabs ? TabInfo(child,s) : VisibleInfo(child,s,parent.Web);
+                        if (n.Secure || InputRole(n.Role)) continue;
+                        if (n.Role==ControlType.Document) {
+                            if (!n.Visible || !n.Enabled || parent.Web) continue;
+                            // Record identity even for tabs so navigation invalidates a stale ID.
+                            ReadValue(n);
+                            if (n.Editable) continue;
+                            if (!tabs && s.Pages.Count==0) {
+                                text.Clear();
+                                seen.Clear();
+                                clipped=false;
+                            }
+                            s.Pages.Add(n);
+                            if (!tabs) pages.Enqueue(n);
+                            continue;
+                        }
+                        if (tabs) {
+                            if (n.Role!=ControlType.TabItem) { native.Enqueue(n); continue; }
+                            if (!n.Visible) continue;
+                            if (controls.Count>=limit) { partial=stop=true; break; }
+                            string label=PublicText(n.Label);
+                            clipped |= label.Length>240;
+                            string id=Token();
+                            var row=Data("id",id,"role","TabItem","label",Clip(label,240),
+                                "enabled",n.Enabled,"actions",n.Actions,"frame",Frame(n.Frame,s.Frame.Left,s.Frame.Top));
+                            if (child.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty,true) is bool selected)
+                                row["selected"]=selected;
+                            if (n.Press!=null) s.Controls.Add(id,n);
+                            controls.Add(row);
+                            continue;
+                        }
+                        (n.Web ? pages : native).Enqueue(n);
+                        if (!n.Visible || (!n.Web && s.Pages.Count>0)) continue;
+                        string value=PublicText(n.Label.Trim());
+                        if (value.Length==0 || !seen.Add(Clip(value,512))) continue;
+                        if (text.Count>=limit) {
+                            // Keep looking past the first toolbar for a document.
+                            if (n.Web || visited>=360) { partial=stop=true; break; }
+                            clipped=true;
+                            continue;
+                        }
+                        clipped |= value.Length>512;
+                        text.Add(Clip(value,512));
+                    }
+                } catch (ElementNotAvailableException) { partial=true; }
+                  catch (InvalidOperationException) { partial=true; }
+            }
+            Validate(s,cancel);
+            var result=Data("mode",mode,"window",w.Id,"pid",w.Pid,"title",Clip(PublicText(s.Title),512),
+                "visitedNodes",visited,"elapsedMs",s.Age.ElapsedMilliseconds,
+                "traversalTruncated",partial,"truncated",partial || clipped);
+            var page=s.Pages.FirstOrDefault(p=>IsUrl(p.Value));
+            result["pageIdentity"]=page==null ? "unavailable" : "observed";
+            if (page!=null) result["url"]=Clip(PublicText(page.Value),1024);
+            if (tabs) {
+                result["controls"]=controls;
+                result["snapshot"]=s.Id;
+                latest=s;
+            } else result["text"]=text;
+            return result;
+        }
+    }
+}

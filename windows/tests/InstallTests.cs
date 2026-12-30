@@ -17,7 +17,8 @@ namespace MacDesk {
         public static string V20Installed=Path.Combine(Home,"MacDesk-0.2.0.exe");
         public static string V30Installed=Path.Combine(Home,"MacDesk-0.3.0.exe");
         public static string V31Installed=Path.Combine(Home,"MacDesk-0.3.1.exe");
-        public static string Installed=Path.Combine(Home,"MacDesk-0.6.0.exe");
+        public static string V60Installed=Path.Combine(Home,"MacDesk-0.6.0.exe");
+        public static string Installed=Path.Combine(Home,"MacDesk-0.7.0.exe");
         public static string LegacyPermit=Path.Combine(Home,"desktop.permit");
         public static string V13Permit=Path.Combine(Home,"desktop-0.1.3.permit");
         public static string V14Permit=Path.Combine(Home,"desktop-0.1.4.permit");
@@ -27,7 +28,8 @@ namespace MacDesk {
         public static string V20Permit=Path.Combine(Home,"desktop-0.2.0.permit");
         public static string V30Permit=Path.Combine(Home,"desktop-0.3.0.permit");
         public static string V31Permit=Path.Combine(Home,"desktop-0.3.1.permit");
-        public static string Permit=Path.Combine(Home,"desktop-0.6.0.permit");
+        public static string V60Permit=Path.Combine(Home,"desktop-0.6.0.permit");
+        public static string Permit=Path.Combine(Home,"desktop-0.7.0.permit");
         public static string ServiceHome => Home;
         public static string ServicePermit => Permit;
         public static string Config=Path.Combine(Root,"configuration","config.toml");
@@ -54,8 +56,8 @@ namespace MacDesk {
         static void Refused() {
             var before=new System.Collections.Generic.Dictionary<string,string>();
             foreach (string path in new[]{Paths.Config,Paths.LegacyInstalled,Paths.V13Installed,Paths.V14Installed,
-                Paths.V15Installed,Paths.V16Installed,Paths.V17Installed,Paths.V20Installed,Paths.V30Installed,Paths.V31Installed,Paths.LegacyPermit,
-                Paths.V13Permit,Paths.V14Permit,Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit})
+                Paths.V15Installed,Paths.V16Installed,Paths.V17Installed,Paths.V20Installed,Paths.V30Installed,Paths.V31Installed,Paths.V60Installed,Paths.LegacyPermit,
+                Paths.V13Permit,Paths.V14Permit,Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit,Paths.V60Permit})
                 before.Add(path,Contents(path));
             Reject(()=>Installation.Upgrade(b=>{ throw new Exception("unexpected shortcut"); }));
             foreach (var file in before) Check(file.Value==Contents(file.Key));
@@ -66,6 +68,7 @@ namespace MacDesk {
             long size=new FileInfo(previous).Length;
             string previousPath,previousPermit;
             switch (size) {
+                case 153088: previousPath=Paths.V60Installed; previousPermit=Paths.V60Permit; break;
                 case 165888: previousPath=Paths.V31Installed; previousPermit=Paths.V31Permit; break;
                 case 163840: previousPath=Paths.V30Installed; previousPermit=Paths.V30Permit; break;
                 case 144384: previousPath=Paths.V20Installed; previousPermit=Paths.V20Permit; break;
@@ -81,7 +84,7 @@ namespace MacDesk {
             // A known binary must still be rejected if placed at another release's path.
             var preserved=new System.Collections.Generic.Dictionary<string,string>();
             foreach (string wrongPath in new[]{Paths.LegacyInstalled,Paths.V13Installed,Paths.V14Installed,
-                Paths.V15Installed,Paths.V16Installed,Paths.V17Installed,Paths.V20Installed,Paths.V30Installed,Paths.V31Installed}) {
+                Paths.V15Installed,Paths.V16Installed,Paths.V17Installed,Paths.V20Installed,Paths.V30Installed,Paths.V31Installed,Paths.V60Installed}) {
                 if (wrongPath==previousPath) continue;
                 byte[] other=File.Exists(wrongPath) ? File.ReadAllBytes(wrongPath) : null;
                 File.Copy(previous,wrongPath,true);
@@ -191,13 +194,13 @@ namespace MacDesk {
             File.WriteAllText(Paths.LegacyPermit,"enabled:"+Guid.NewGuid().ToString("N"));
             File.WriteAllText(Paths.V13Permit,DateTime.UtcNow.AddMinutes(10).Ticks.ToString());
             File.WriteAllText(Paths.V14Permit,"enabled:"+Guid.NewGuid().ToString("N"));
-            foreach (string path in new[]{Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit})
+            foreach (string path in new[]{Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit,Paths.V60Permit})
                 File.WriteAllText(path,LocalGate.PermitPrefix(path)+"enabled:"+Guid.NewGuid().ToString("N"));
             LocalGate.Set(true);
         }
         static bool OlderPaused() => !File.Exists(Paths.LegacyPermit) && !File.Exists(Paths.V13Permit) &&
             !File.Exists(Paths.V14Permit) && !File.Exists(Paths.V15Permit) && !File.Exists(Paths.V16Permit) &&
-            !File.Exists(Paths.V17Permit) && !File.Exists(Paths.V20Permit) && !File.Exists(Paths.V30Permit) && !File.Exists(Paths.V31Permit);
+            !File.Exists(Paths.V17Permit) && !File.Exists(Paths.V20Permit) && !File.Exists(Paths.V30Permit) && !File.Exists(Paths.V31Permit) && !File.Exists(Paths.V60Permit);
         static bool AllPaused() => OlderPaused() && !File.Exists(Paths.Permit);
         static void CheckPermitIdentity(Func<string,Map> call) {
             string legacy="enabled:"+Guid.NewGuid().ToString("N");
@@ -207,13 +210,15 @@ namespace MacDesk {
             string v20=LocalGate.PermitPrefix(Paths.V20Permit)+legacy;
             string v30=LocalGate.PermitPrefix(Paths.V30Permit)+legacy;
             string v31=LocalGate.PermitPrefix(Paths.V31Permit)+legacy;
+            string v60=LocalGate.PermitPrefix(Paths.V60Permit)+legacy;
             Check(v15.StartsWith("v5|",StringComparison.Ordinal));
             Check(v16.StartsWith("v6|",StringComparison.Ordinal));
             Check(v17.StartsWith("v7|",StringComparison.Ordinal));
             Check(v20.StartsWith("v20|",StringComparison.Ordinal));
             Check(v30.StartsWith("v30|",StringComparison.Ordinal));
             Check(v31.StartsWith("v31|",StringComparison.Ordinal));
-            foreach (string path in new[]{Paths.V14Permit,Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit}) {
+            Check(v60.StartsWith("v60|",StringComparison.Ordinal));
+            foreach (string path in new[]{Paths.V14Permit,Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit,Paths.V60Permit}) {
                 File.WriteAllText(path,path==Paths.V14Permit ? legacy : LocalGate.PermitPrefix(path)+legacy);
                 Check(LocalGate.AnyEnabled(out bool current,out _) && !current);
                 Check((bool)call("status")["localPaused"] && (string)call("status")["localAccess"]=="missing");
@@ -222,12 +227,12 @@ namespace MacDesk {
             }
             LocalGate.Set(true);
             string valid=File.ReadAllText(Paths.Permit);
-            Check(valid.StartsWith("v60|",StringComparison.Ordinal));
+            Check(valid.StartsWith("v70|",StringComparison.Ordinal));
             Check((string)call("status")["localAccess"]=="enabled");
             // Change only the user field. Keep the same version, path and live token.
             string otherUser=valid.Insert(valid.IndexOf('|')+1,"other-");
-            string oldVersion="v31"+valid.Substring(3);
-            foreach (string invalid in new[]{otherUser,oldVersion,v15,v16,v17,v20,v30,v31,legacy,DateTime.UtcNow.AddMinutes(10).Ticks.ToString()}) {
+            string oldVersion="v60"+valid.Substring(3);
+            foreach (string invalid in new[]{otherUser,oldVersion,v15,v16,v17,v20,v30,v31,v60,legacy,DateTime.UtcNow.AddMinutes(10).Ticks.ToString()}) {
                 File.WriteAllText(Paths.Permit,invalid);
                 var status=call("status");
                 Check((bool)status["localPaused"] && (string)status["localAccess"]=="invalid");

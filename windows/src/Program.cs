@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("MacDesk for Windows")]
 [assembly: AssemblyDescription("MacDesk local desktop tools for Windows")]
 [assembly: AssemblyProduct("MacDesk for Windows")]
-[assembly: AssemblyVersion("0.6.0.0")]
-[assembly: AssemblyFileVersion("0.6.0.0")]
+[assembly: AssemblyVersion("0.7.0.0")]
+[assembly: AssemblyFileVersion("0.7.0.0")]
 [assembly: ComVisible(false)]
 
 namespace MacDesk
@@ -76,6 +76,8 @@ namespace MacDesk
         public static readonly string V30Permit = Path.Combine(Home,"desktop-0.3.0.permit");
         public static readonly string V31Installed = Path.Combine(Home,"MacDesk-0.3.1.exe");
         public static readonly string V31Permit = Path.Combine(Home,"desktop-0.3.1.permit");
+        public static readonly string V60Installed = Path.Combine(Home,"MacDesk-0.6.0.exe");
+        public static readonly string V60Permit = Path.Combine(Home,"desktop-0.6.0.permit");
         public static readonly string Installed = Path.Combine(Home,"MacDesk-"+Version+".exe");
         public static readonly string Permit = Path.Combine(Home,"desktop-"+Version+".permit");
         // The managed command is absolute. A client can supply different profile

@@ -11,13 +11,13 @@ root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('mono',type=Path)
 parser.add_argument('exe',type=Path)
-parser.add_argument('legacy_folder',type=Path,nargs='?',help='Optional folder with all 11 trusted legacy installers')
+parser.add_argument('legacy_folder',type=Path,nargs='?',help='Optional folder with all 12 trusted legacy installers')
 parser.add_argument('--codex',action='store_true',help='Check the new installation with an ephemeral Codex host')
 args=parser.parse_args()
 mono,exe=args.mono.resolve(),args.exe.resolve()
 packages=args.legacy_folder
-version='0.6.0'
-legacy=['0.3.1','0.3.0','0.2.0','0.1.7','0.1.6','0.1.5','0.1.4','0.1.3','0.1.2','0.1.1','0.1.0']
+version='0.7.0'
+legacy=['0.6.0','0.3.1','0.3.0','0.2.0','0.1.7','0.1.6','0.1.5','0.1.4','0.1.3','0.1.2','0.1.1','0.1.0']
 os.environ['PATH']=str(mono.parent)+os.pathsep+os.environ['PATH']
 def check(old,base):
     data=base/'本机'
@@ -47,7 +47,7 @@ def check(old,base):
             assert c.call('desk_resume')['paused']
             c.call('desk_apps','PAUSED')
             c.call('desk_open_url','PAUSED',url='https://example.invalid/')
-            if s['version'] in ('0.2.0','0.3.0','0.3.1',version):
+            if s['version'] in ('0.2.0','0.3.0','0.3.1','0.6.0',version):
                 c.call('desk_search','PAUSED',query='notes',window='w')
                 c.call('desk_search','PAUSED',query='笔记',snapshot='old',field='field',button='button')
             return s
@@ -57,9 +57,10 @@ def check(old,base):
             prior=home/('MacDesk-'+old+'.exe' if old>='0.1.3' else 'MacDesk.exe')
             previous=home/('desktop-'+old+'.permit' if old>='0.1.3' else 'desktop.permit')
             shutil.copyfile(packages/('MacDesk-Windows-'+old+'-Setup.exe'),prior)
-            tag={'0.1.5':'v5','0.1.6':'v6','0.1.7':'v7','0.2.0':'v20','0.3.0':'v30','0.3.1':'v31'}.get(old)
+            tag={'0.1.5':'v5','0.1.6':'v6','0.1.7':'v7','0.2.0':'v20','0.3.0':'v30','0.3.1':'v31','0.6.0':'v60'}.get(old)
             prefix=tag+'|'+pwd.getpwuid(os.getuid()).pw_name+'|'+str(previous)+'|' if tag else ''
-            previous.write_text(prefix+str(621355968000000000+int((time.time()+1800)*10000000)))
+            old_permit=prefix+str(621355968000000000+int((time.time()+1800)*10000000))
+            previous.write_text(old_permit)
             content=('# keep\n# >>> MacDesk Windows (managed)\n[mcp_servers.macdesk]\ncommand = '+json.dumps(str(prior),ensure_ascii=False)+'\nargs = ["--mcp"]\nstartup_timeout_sec = 60\n# <<< MacDesk Windows (managed)\n[other]\nkey="keep"\n')
             if old=="0.1.7":
                 content=content.split("[other]")[0].rstrip()
@@ -113,8 +114,16 @@ def check(old,base):
             Path(os.environ['CODEX_HOME']).mkdir()
             subprocess.run([sys.executable,'-B',root/'tests/codex.py',mono,current,'--mcp','--expect-enabled'],check=True,timeout=75)
             os.environ['CODEX_HOME']=str(config.parent)
+        if old:
+            # A user can reopen the old panel after upgrading. Pause must
+            # revoke both live versions even with only the new one registered.
+            previous.write_text(old_permit)
+            for s in (c,retained): assert not s.call('status')['paused']
         panel('pause')
         for s in (first,second): assert blocked(s)['localAccess']=='missing'
+        if old:
+            assert not previous.exists()
+            for s in (c,retained): blocked(s)
         panel('timed')
         for s in (first,second): assert enabled(s)['allowedUntilUtc']
         if old:
@@ -124,5 +133,5 @@ def check(old,base):
         for s in (first,second): blocked(s)
         print('PASS',old or 'fresh',f'-> {version}, 17 tools, child probe, same + redirected profiles, scoped stop/resume, global pause, timed re-enable')
 for old in [None]+(legacy if packages else []):
-    with tempfile.TemporaryDirectory(prefix='macdesk60-test-',dir=root/'build') as td:
+    with tempfile.TemporaryDirectory(prefix='macdesk70-test-',dir=root/'build') as td:
         check(old,Path(td)/"测试 Demo's")

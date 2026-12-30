@@ -79,7 +79,7 @@ namespace MacDesk
         sealed class Snapshot
         {
             public string Id = Token(), Title;
-            public bool SearchOnly;
+            public bool SearchOnly, TabsOnly;
             public readonly SearchDiscovery Search = new SearchDiscovery();
             public Window Window;
             public Rect Frame;
@@ -137,13 +137,14 @@ namespace MacDesk
                 }
                 var s = latest;
                 if (name != "desk_screenshot") latest = null;
-                if (s == null || (s.SearchOnly && name!="desk_search") || s.Id != (string)args["snapshot"] || s.Age.Elapsed.TotalSeconds >= 120)
+                if (s == null || (s.SearchOnly && name!="desk_search") ||
+                    (s.TabsOnly && name!="desk_action") || s.Id != (string)args["snapshot"] || s.Age.Elapsed.TotalSeconds >= 120)
                     throw new DeskError("STALE_SNAPSHOT", "Inspect again before the next action.");
                 Validate(s, cancel);
                 switch (name) {
                     case "desk_action": return Act(s,args,cancel);
                     case "desk_search": return SubmitAndObserve(s,args,cancel);
-                    case "desk_screenshot": return Screenshot(s,cancel);
+                    case "desk_screenshot": return Screenshot(s,args,cancel);
                     case "desk_click_at": case "desk_scroll": return Pointer(s,args,cancel);
                     case "desk_key": case "desk_type": return Keyboard(s,args,cancel);
                     default: throw Invalid();
@@ -157,58 +158,72 @@ namespace MacDesk
             }
         }
 
+        const int MaxWindows=1024;
+
+        void AttachWindow(Map app, Window candidate, bool active)
+        {
+            _=candidate.Frame;
+            string title=candidate.Title;
+            if (active ? !candidate.Front : String.IsNullOrWhiteSpace(title)) return;
+            var w=windows.Values.FirstOrDefault(v=>v.Handle==candidate.Handle && v.Pid==candidate.Pid &&
+                v.Thread==candidate.Thread && v.ListedTitle==title);
+            if (w==null) {
+                if (windows.Count>=MaxWindows) return;
+                w=candidate;
+                w.ListedTitle=title;
+                windows.Add(w.Id,w);
+            }
+            w.ListedAge.Restart();
+            app["window"]=w.Id;
+            app["title"]=Clip(PublicText(title),240);
+        }
+
         Map ListWindows(int? selected, CancellationToken cancel)
         {
             var rows = new List<Map>();
-            var seen = new HashSet<int>();
             IntPtr front = GetForegroundWindow();
             // No exceptions across the unmanaged callback boundary.
             var handles = new List<IntPtr>();
             EnumWindows((hwnd, state) => { handles.Add(hwnd); return !cancel.IsCancellationRequested; }, IntPtr.Zero);
+            var candidates=new Dictionary<int,Window>();
             foreach (IntPtr hwnd in handles) {
                 cancel.ThrowIfCancellationRequested();
                 if (!IsWindowVisible(hwnd) || PrivateWindow(hwnd) ||
                     (DwmGetWindowAttribute(hwnd,14,out int cloaked,4)==0 && cloaked!=0)) continue;
                 int thread = GetWindowThreadProcessId(hwnd,out int pid);
                 if (pid <= 0 || thread == 0 || (selected.HasValue && pid != selected.Value)) continue;
+                var w = new Window { Handle=hwnd, Pid=pid, Thread=thread };
                 if (!selected.HasValue) {
-                    if (!seen.Add(pid)) continue;
-                    try {
-                        using (var p = Process.GetProcessById(pid)) {
-                            GetWindowThreadProcessId(front,out int active);
-                            var app=Data("pid",pid,"name",p.ProcessName,"active",active == pid);
-                            rows.Add(app);
-                            if (active==pid && windows.Count<1024) {
-                                int activeThread=GetWindowThreadProcessId(front,out int current);
-                                if (activeThread==0 || current!=pid) continue;
-                                var activeWindow=new Window { Handle=front, Pid=pid, Thread=activeThread };
-                                _=activeWindow.Frame;
-                                string title=activeWindow.Title;
-                                if (activeWindow.Front) {
-                                    var recent=windows.Values.FirstOrDefault(v=>v.Handle==front && v.Pid==pid &&
-                                        v.Thread==activeThread && v.ListedTitle==title && v.ListedAge.Elapsed.TotalSeconds<120);
-                                    if (recent!=null) activeWindow=recent;
-                                    activeWindow.ListedTitle=title;
-                                    activeWindow.ListedAge.Restart();
-                                    windows[activeWindow.Id]=activeWindow;
-                                    app["window"]=activeWindow.Id;
-                                    app["title"]=Clip(PublicText(title),240);
-                                }
-                            }
-                        }
-                    } catch (Exception) { /* A closing or inaccessible process. */ }
+                    // Only the foreground HWND disambiguates a multi-window process.
+                    if (hwnd==front || !candidates.TryGetValue(pid,out Window previous)) candidates[pid]=w;
+                    else if (previous?.Handle!=front) candidates[pid]=null;
                     continue;
                 }
-                var w = new Window { Handle=hwnd, Pid=pid, Thread=thread };
                 try {
                     w.ListedTitle=w.Title;
                     rows.Add(Data("window",w.Id,"id",w.Id,"title",Clip(PublicText(w.ListedTitle),512),"focused",w.Front,
                         "minimized",IsIconic(hwnd),"frame",Frame(w.Frame)));
                     windows.Add(w.Id,w);
+                    if (windows.Count>=MaxWindows) return Data("pid",pid,"windows",rows,"truncated",true);
                 } catch (DeskError) { /* The window closed during enumeration. */ }
             }
             cancel.ThrowIfCancellationRequested();
-            return selected.HasValue ? Data("pid",selected.Value,"windows",rows) : Data("apps",rows);
+            if (selected.HasValue) return Data("pid",selected.Value,"windows",rows);
+            foreach (var old in windows.Values.Where(v=>v.ListedAge.Elapsed.TotalSeconds>=120).ToArray())
+                windows.Remove(old.Id);
+            foreach (var entry in candidates.OrderByDescending(pair=>pair.Value?.Handle==front)) {
+                cancel.ThrowIfCancellationRequested();
+                try {
+                    using (var p=Process.GetProcessById(entry.Key)) {
+                        var w=entry.Value;
+                        bool active=w?.Handle==front && w.Front;
+                        var app=Data("pid",entry.Key,"name",p.ProcessName,"active",active);
+                        rows.Add(app);
+                        if (w!=null && (active || w.Handle!=front)) AttachWindow(app,w,active);
+                    }
+                } catch (Exception) { /* A closing or inaccessible process. */ }
+            }
+            return Data("apps",rows);
         }
 
         static string Executable(string app)
@@ -219,14 +234,21 @@ namespace MacDesk
                 case "calculator": return Path.Combine(system,"calc.exe");
                 case "paint": return Path.Combine(system,"mspaint.exe");
                 case "explorer": return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
-                case "edge": case "chrome":
-                    string suffix = app == "edge" ? @"Microsoft\Edge\Application\msedge.exe" : @"Google\Chrome\Application\chrome.exe";
+                case "edge": case "chrome": case "wechat":
+                    string[] paths=app=="wechat" ? new[]{@"Tencent\Weixin\Weixin.exe",@"Tencent\WeChat\WeChat.exe"} :
+                        new[]{app=="edge" ? @"Microsoft\Edge\Application\msedge.exe" : @"Google\Chrome\Application\chrome.exe"};
                     foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles,
                         Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData }) {
-                        string root = Environment.GetFolderPath(folder);
-                        if (root.Length > 0 && File.Exists(Path.Combine(root,suffix))) return Path.Combine(root,suffix);
+                        string root=Environment.GetFolderPath(folder);
+                        if (root.Length<3 || root[1]!=':' || root[2]!='\\' || !Char.IsLetter(root[0])) continue;
+                        foreach (string suffix in paths) {
+                            string path=Path.Combine(root,suffix);
+                            if (File.Exists(path)) return path;
+                        }
                     }
-                    throw new DeskError("ACTION_UNAVAILABLE","Browser not found in standard locations. Try the default browser.");
+                    throw new DeskError("ACTION_UNAVAILABLE",app=="wechat" ?
+                        "WeChat not found in standard locations. Open it manually and use desk_apps." :
+                        "Browser not found in standard locations. Try the default browser.");
                 default: throw Invalid();
             }
         }
@@ -254,7 +276,7 @@ namespace MacDesk
             var start=PrepareLaunch(args,out string app);
             CheckPermission(cancel);
             using (var launched = Process.Start(start)) {
-                var result = Data("launchRequested",true,"app",app,"next","Use desk_apps to locate the active process, then desk_windows.");
+                var result = Data("launchRequested",true,"app",app,"next","Check desk_apps for the actual process and window. Use desk_windows if needed.");
                 // Browsers and Store apps often hand off to an existing process.
                 if (launched != null && !launched.HasExited &&
                     GetWindowThreadProcessId(GetForegroundWindow(),out int active)!=0 && active == launched.Id)
@@ -298,14 +320,21 @@ namespace MacDesk
         }
 
         // Fetch metadata together. Do not request Value until the password flag is known.
-        static CacheRequest Metadata()
+        static CacheRequest Metadata(string mode="full")
         {
             var request = new CacheRequest { TreeScope=TreeScope.Element };
             foreach (var property in new[] { Element.NameProperty, Element.ControlTypeProperty, Element.IsPasswordProperty,
-                Element.IsEnabledProperty, Element.IsOffscreenProperty, Element.IsKeyboardFocusableProperty,
-                Element.BoundingRectangleProperty, Element.IsInvokePatternAvailableProperty,
-                Element.IsTogglePatternAvailableProperty, Element.IsSelectionItemPatternAvailableProperty })
+                Element.IsEnabledProperty, Element.IsOffscreenProperty, Element.BoundingRectangleProperty })
                 request.Add(property);
+            if (mode=="tabs") {
+                request.Add(Element.IsSelectionItemPatternAvailableProperty);
+                request.Add(SelectionItemPattern.IsSelectedProperty);
+            } else if (mode!="read") {
+                request.Add(Element.IsKeyboardFocusableProperty);
+                request.Add(Element.IsInvokePatternAvailableProperty);
+                request.Add(Element.IsTogglePatternAvailableProperty);
+                request.Add(Element.IsSelectionItemPatternAvailableProperty);
+            }
             return request;
         }
         static bool Same(Element a, Element b) => a != null && b != null && Automation.Compare(a,b);
@@ -320,33 +349,42 @@ namespace MacDesk
             }
             return false;
         }
-        static Node Describe(Element e, Snapshot s, bool web)
+        static Node VisibleInfo(Element e, Snapshot s, bool web)
         {
             var info = e.Cached;
             var n = new Node { Element=e, Role=info.ControlType, Frame=info.BoundingRectangle,
-                Secure=info.IsPassword, Enabled=info.IsEnabled, Focusable=info.IsKeyboardFocusable };
+                Secure=info.IsPassword, Enabled=info.IsEnabled };
             n.Web = web || n.Role == ControlType.Document;
             n.Visible = !info.IsOffscreen && !n.Frame.IsEmpty && n.Frame.Width>0 && n.Frame.Height>0 &&
                 s.Frame.IntersectsWith(n.Frame);
             n.Label = n.Secure ? "[secure]" : (info.Name ?? "");
+            return n;
+        }
+        static Node Describe(Element e, Snapshot s, bool web)
+        {
+            var n=VisibleInfo(e,s,web);
+            n.Focusable=e.Cached.IsKeyboardFocusable;
             if (n.Secure || !n.Enabled || !n.Visible) return n;
             if (true.Equals(e.GetCachedPropertyValue(Element.IsInvokePatternAvailableProperty))) n.Press="invoke";
             else if (true.Equals(e.GetCachedPropertyValue(Element.IsTogglePatternAvailableProperty))) n.Press="toggle";
             else if (true.Equals(e.GetCachedPropertyValue(Element.IsSelectionItemPatternAvailableProperty))) n.Press="select";
             if (n.Press!=null) n.Actions.Add("press");
             if (n.Focusable) n.Actions.Add("focus");
-            if (n.Role == ControlType.Edit || n.Role == ControlType.ComboBox || n.Role == ControlType.Document) {
-                if (e.TryGetCurrentPattern(ValuePattern.Pattern,out object pattern)) {
-                    var value = ((ValuePattern)pattern).Current;
-                    n.Value = value.Value;
-                    n.Editable = !value.IsReadOnly;
-                    if (n.Editable && n.Value!=null && n.Value.Length<=512 && !IsUrl(n.Value) && PublicText(n.Value)==n.Value)
-                        n.Actions.Add("setValue");
-                } else if (e.TryGetCurrentPattern(TextPattern.Pattern,out object text)) {
-                    n.Editable = false.Equals(((TextPattern)text).DocumentRange.GetAttributeValue(TextPattern.IsReadOnlyAttribute));
-                }
-            }
+            if (InputRole(n.Role) || n.Role==ControlType.Document) ReadValue(n);
             return n;
+        }
+        static void ReadValue(Node n)
+        {
+            var e=n.Element;
+            if (e.TryGetCurrentPattern(ValuePattern.Pattern,out object pattern)) {
+                var value = ((ValuePattern)pattern).Current;
+                n.Value = value.Value;
+                n.Editable = !value.IsReadOnly;
+                if (n.Editable && n.Value!=null && n.Value.Length<=512 && !IsUrl(n.Value) && PublicText(n.Value)==n.Value)
+                    n.Actions.Add("setValue");
+            } else if (e.TryGetCurrentPattern(TextPattern.Pattern,out object text)) {
+                n.Editable = false.Equals(((TextPattern)text).DocumentRange.GetAttributeValue(TextPattern.IsReadOnlyAttribute));
+            }
         }
         static bool IsUrl(string value) => Uri.TryCreate(value,UriKind.Absolute,out Uri uri) &&
             (uri.Scheme == "http" || uri.Scheme == "https");
@@ -383,7 +421,8 @@ namespace MacDesk
         static Node Verify(Node old, Snapshot s, string expectedValue=null)
         {
             if (old.Secure || !old.Enabled || !InWindow(old.Element,s)) throw Changed();
-            var n = Describe(old.Element.GetUpdatedCache(Metadata()),s,old.Web);
+            var n = s.TabsOnly ? TabInfo(old.Element.GetUpdatedCache(Metadata("tabs")),s) :
+                Describe(old.Element.GetUpdatedCache(Metadata()),s,old.Web);
             if (n.Secure || !n.Enabled || !n.Visible || n.Label != old.Label || n.Frame != old.Frame ||
                 n.Role != old.Role || n.Press != old.Press) throw Changed();
             if ((expectedValue ?? old.Value) != n.Value) throw new DeskError("FIELD_CHANGED","The field changed. Inspect before replacing or typing.");
@@ -393,8 +432,10 @@ namespace MacDesk
         Map Inspect(Window w, Map args, CancellationToken cancel)
         {
             if (!w.Front) throw new DeskError("FOCUS_CHANGED","Prompt the user to switch to this specific window during desk_focus, then inspect again.");
+            string mode=args.ContainsKey("mode") ? (string)args["mode"] : "full";
+            if (mode=="read" || mode=="tabs") return CompactInspect(w,mode,(int)args["limit"],cancel);
             bool preview = args.ContainsKey("previewNodes");
-            bool searchOnly = args.ContainsKey("mode") && (string)args["mode"]=="search";
+            bool searchOnly = mode=="search";
             bool early = searchOnly && !preview && !(args.ContainsKey("requireComplete") && (bool)args["requireComplete"]);
             int budget = preview ? (int)args["previewNodes"] : 1500;
             int limit = args.ContainsKey("limit") ? (int)args["limit"] : 180;
@@ -489,7 +530,7 @@ namespace MacDesk
             return result;
         }
 
-        static Map Act(Snapshot s, Map args, CancellationToken cancel)
+        Map Act(Snapshot s, Map args, CancellationToken cancel)
         {
             string id = (string)args["id"], action = (string)args["action"];
             if (!s.Controls.TryGetValue(id,out Node old) || !old.Actions.Contains(action)) throw Unavailable();
@@ -508,7 +549,7 @@ namespace MacDesk
             else if (n.Press=="select") send=((SelectionItemPattern)e.GetCurrentPattern(SelectionItemPattern.Pattern)).Select;
             else throw Unavailable();
             if (e.Current.IsPassword || !s.Window.Front) throw Changed();
-            cancel.ThrowIfCancellationRequested();
+            CheckPermission(cancel);
             try { send(); }
             catch (Exception) { throw new DeskError("ACTION_FAILED","The application did not confirm the action. Inspect before retrying.","unknown"); }
             return Data("accepted",true,"action",action,"id",id);

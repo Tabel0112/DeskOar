@@ -39,11 +39,38 @@ namespace MacDesk
         [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
         [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr hwnd);
 
-        static Map Screenshot(Snapshot s, CancellationToken cancel)
+        // A successful PrintWindow call may still yield a solid black bitmap.
+        // Sample broadly first, then verify every pixel only for a flat candidate.
+        static bool Uniform(Bitmap image,CancellationToken cancel)
+        {
+            var first=image.GetPixel(0,0);
+            for (int y=0;y<image.Height;y+=Math.Max(1,image.Height/16))
+                for (int x=0;x<image.Width;x+=Math.Max(1,image.Width/16))
+                    if (image.GetPixel(x,y)!=first) return false;
+            var bits=image.LockBits(new Rectangle(0,0,image.Width,image.Height),ImageLockMode.ReadOnly,
+                PixelFormat.Format24bppRgb);
+            try {
+                var row=new byte[image.Width*3];
+                for (int y=0;y<image.Height;y++) {
+                    cancel.ThrowIfCancellationRequested();
+                    Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),row,0,row.Length);
+                    for (int i=0;i<row.Length;i+=3)
+                        if (row[i]!=first.B || row[i+1]!=first.G || row[i+2]!=first.R) return false;
+                }
+                return true;
+            } finally { image.UnlockBits(bits); }
+        }
+
+        static Map Screenshot(Snapshot s,Map args,CancellationToken cancel)
         {
             int w=(int)s.Frame.Width, h=(int)s.Frame.Height;
             if (w<1 || h<1 || (long)w*h > 32000000 || IsHungAppWindow(s.Window.Handle))
                 throw new DeskError("CAPTURE_UNAVAILABLE","Resize the window or wait until it responds.");
+            bool crop=args.ContainsKey("x");
+            var region=crop ? new Rectangle((int)args["x"],(int)args["y"],(int)args["width"],(int)args["height"]) :
+                new Rectangle(0,0,w,h);
+            if (region.Right>w || region.Bottom>h)
+                throw new DeskError("INVALID_ARGUMENT","Capture region must fit inside the inspected window.");
             if (s.Layout.Any(n => n.Secure) || (Element.FocusedElement?.Current.IsPassword ?? false))
                 throw new DeskError("CAPTURE_UNAVAILABLE","A password field was detected.");
             // A desktop crop can capture unrelated overlays. Use only the target's own rendering.
@@ -57,14 +84,23 @@ namespace MacDesk
                     } finally { graphics.ReleaseHdc(dc); }
                 }
                 Validate(s,cancel);
-                double scale = Math.Min(1,2048.0/Math.Max(w,h));
-                int width = Math.Max(1,(int)Math.Round(w*scale)), height = Math.Max(1,(int)Math.Round(h*scale));
+                if (Element.FocusedElement?.Current.IsPassword ?? false)
+                    throw new DeskError("CAPTURE_UNAVAILABLE","A password field was detected.");
+                // Crop at native resolution, then bound the PNG. Never downsample
+                // the full image first or interpolate pixels outside the crop.
+                double scale = Math.Min(1,2048.0/Math.Max(region.Width,region.Height));
+                int width = Math.Max(1,(int)Math.Round(region.Width*scale));
+                int height = Math.Max(1,(int)Math.Round(region.Height*scale));
+                using (var cropped = crop ? image.Clone(region,PixelFormat.Format24bppRgb) : null)
+                using (var small = scale<1 ? new Bitmap(cropped ?? image,width,height) : null)
                 using (var output = new MemoryStream()) {
-                    if (scale == 1) image.Save(output,ImageFormat.Png);
-                    else using (var small = new Bitmap(image,width,height)) small.Save(output,ImageFormat.Png);
-                    cancel.ThrowIfCancellationRequested();
+                    var result=small ?? cropped ?? image;
+                    if (Uniform(result,cancel))
+                        throw new DeskError("CAPTURE_UNAVAILABLE","The capture is a single color. Try a larger region or inspect accessible text.");
+                    result.Save(output,ImageFormat.Png);
+                    Validate(s,cancel);
                     return Data("png",Convert.ToBase64String(output.ToArray()),"width",width,"height",height,
-                        "logicalWidth",w,"logicalHeight",h);
+                        "logicalWidth",region.Width,"logicalHeight",region.Height,"offsetX",region.X,"offsetY",region.Y);
                 }
             }
         }
