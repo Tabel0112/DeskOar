@@ -73,12 +73,14 @@ static class HostedPanel
             Click("立即暂停");
             Wait("global pause",()=>Find("桌面控制已暂停")!=null);
             Click("English");
+            var owner=root;
             Click("Uninstall");
             foreach(var caption in new[]{"Uninstall MacDesk","MacDesk"}) {
                 Wait(caption,()=>{
                     var filter=new AndCondition(new PropertyCondition(Element.ProcessIdProperty,panel.Id),
                         new PropertyCondition(Element.NameProperty,caption));
-                    var dialog=Element.RootElement.FindFirst(TreeScope.Children,filter);
+                    var dialog=owner.FindFirst(TreeScope.Descendants,filter) ??
+                        Element.RootElement.FindFirst(TreeScope.Children,filter);
                     if (dialog==null) return false;
                     root=dialog;
                     return true;

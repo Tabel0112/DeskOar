@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Text;
+using System.Runtime.InteropServices.ComTypes;
 using System.Runtime.InteropServices;
 using System.Linq;
 using System.Security.Cryptography;
@@ -125,28 +127,63 @@ namespace MacDesk
                 (add && PreviousVersion(target));
         }
 
-        static object Property(object obj,string name,BindingFlags flags,params object[] args) =>
-            obj.GetType().InvokeMember(name,flags,null,obj,args);
+        // Native Unicode shell links avoid relying on the optional Windows
+        // Script Host. Unused methods preserve the IShellLinkW vtable order.
+        [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+        class ShellLink { }
+        [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("000214F9-0000-0000-C000-000000000046")]
+        interface IShellLinkW {
+            void GetPath([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int length,IntPtr data,uint flags);
+            void GetIDList(out IntPtr id);
+            void SetIDList(IntPtr id);
+            void GetDescription([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int length);
+            void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+            void GetWorkingDirectory([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int length);
+            void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string text);
+            void GetArguments([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder text,int length);
+            void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string text);
+            void GetHotkey(out short key);
+            void SetHotkey(short key);
+            void GetShowCmd(out int command);
+            void SetShowCmd(int command);
+            void GetIconLocation([Out,MarshalAs(UnmanagedType.LPWStr)] StringBuilder path,int length,out int index);
+            void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path,int index);
+            void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path,uint reserved);
+            void Resolve(IntPtr hwnd,uint flags);
+            void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+        }
         static void Shortcut(bool add)
         {
             string path=Paths.Link;
-            if (!add && !File.Exists(path)) return;
-            object shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+            if (!Path.IsPathRooted(path)) throw new IOException("无法定位桌面。");
+            bool exists=File.Exists(path);
+            if (!add && !exists) return;
+            if (exists && Linked(path)) throw new IOException("快捷方式是链接。");
+            var link=(IShellLinkW)new ShellLink();
             try {
-                if (File.Exists(path) && Linked(path)) throw new IOException("快捷方式是链接。");
-                object link=Property(shell,"CreateShortcut",BindingFlags.InvokeMethod,path);
-                try {
-                    string Read(string key) => (string)Property(link,key,BindingFlags.GetProperty);
-                    if (File.Exists(path) && !ManagedLink(Read("TargetPath"),Read("Arguments"),
-                        Read("WorkingDirectory"),Read("Description"),add)) throw new IOException("已有同名快捷方式。");
-                    if (!add) { File.Delete(path); return; }
-                    Property(link,"TargetPath",BindingFlags.SetProperty,Paths.Installed);
-                    Property(link,"Arguments",BindingFlags.SetProperty,"");
-                    Property(link,"WorkingDirectory",BindingFlags.SetProperty,Paths.Home);
-                    Property(link,"Description",BindingFlags.SetProperty,Description);
-                    Property(link,"Save",BindingFlags.InvokeMethod);
-                } finally { Marshal.FinalReleaseComObject(link); }
-            } finally { Marshal.FinalReleaseComObject(shell); }
+                var file=(IPersistFile)link;
+                if (exists) {
+                    file.Load(path,0);
+                    var target=new StringBuilder(32768);
+                    var args=new StringBuilder(32768);
+                    var work=new StringBuilder(32768);
+                    var description=new StringBuilder(1024);
+                    link.GetPath(target,target.Capacity,IntPtr.Zero,4); // SLGP_RAWPATH
+                    link.GetArguments(args,args.Capacity);
+                    link.GetWorkingDirectory(work,work.Capacity);
+                    link.GetDescription(description,description.Capacity);
+                    if (!ManagedLink(target.ToString(),args.ToString(),work.ToString(),description.ToString(),add))
+                        throw new IOException("已有同名快捷方式。");
+                }
+                if (!add) { File.Delete(path); return; }
+                link.SetPath(Paths.Installed);
+                link.SetArguments("");
+                link.SetWorkingDirectory(Paths.Home);
+                link.SetDescription(Description);
+                file.Save(path,true);
+                if (!File.Exists(path)) throw new IOException("未能创建快捷方式。");
+            } finally { Marshal.FinalReleaseComObject(link); }
         }
 
         public static string Install(Action<bool> shortcut=null)
