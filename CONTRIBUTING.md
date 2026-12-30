@@ -1,0 +1,34 @@
+# Build and test
+
+Please include the OS, the affected tool and an example using synthetic data. Keep desktop actions bound to the selected window. Include a failing case for ambiguous or changed targets and verify the resulting app state after a successful action.
+
+## Windows
+
+Use Python 3.10+, the .NET SDK with Roslyn and the .NET Framework 4.8 targeting pack on Windows. No package restore is needed. From `windows/` run
+
+```powershell
+python -B check.py
+python -B tests/protocol.py build/MacDesk-Setup.exe --mcp
+```
+
+`python -B build.py` builds just the executable. The test suite exercises configuration, installation, focus recovery, search selection, transport and simulated UI Automation trees. The hosted panel test is for a disposable GitHub-hosted Windows runner only. It installs and enables the packaged server, runs a local UI test and checks pause and removal.
+
+For a cross-build, set `NET48_REFS` to the reference directory, `CSC` to Roslyn's csc.dll and `DOTNET` to the host. With Mono, set `MONO` to the executable and run `python3 -B check.py`. For packaged installation checks use `python3 -B tests/release.py "$MONO" build/MacDesk-Setup.exe`. This last check substitutes the shortcut and uses temporary user profiles. Legacy upgrade fixtures are optional and are not distributed here.
+
+## macOS
+
+Run `make` in `macos/` with Xcode command line tools, a macOS 14+ SDK and Python 3. The build embeds pages from `Pages/`. Only `bin/macdesk` is needed to run the server.
+
+| Command | What to expect |
+|---|---|
+| `python3 -B Tests/smoke.py` | Core MCP checks with no desktop input |
+| `make test` | Core plus visible AppKit and offline WebKit fixtures |
+| `make codex-test` | Same checks through temporary Codex app-server profiles |
+| `make desktop-test browser-test cancel-test` | Real pointer, keyboard, screenshot and cancellation tests. Requires permissions, a free desktop and Google Chrome. The browser uses a disposable profile and loopback HTTP. |
+| `make benchmark` | Repeated browser inspections through Codex, with the same desktop requirements |
+
+Keep real desktop tests serial. Never type or switch windows during those tests. Never attach personal screenshots, permits, client configurations or executable build directories to a contribution.
+
+## Release process
+
+A version tag matching the Windows assembly triggers the same platform checks as the main branch. The release job depends on both platforms, checks the Windows artifact digest and publishes the tested installer with a checksum. The macOS release is source-only.

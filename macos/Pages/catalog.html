@@ -1,0 +1,75 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><title>山行 · 路线库</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#183c31;background:#f7f7ef;font:15px -apple-system,"PingFang SC",sans-serif}
+main{max-width:1024px;margin:auto;padding:0 5% 55px}
+header,.brand,.search,.row,.meta{display:flex;align-items:center}
+header,.meta{justify-content:space-between}header{height:74px}.brand{gap:10px;font-weight:750;font-size:20px}
+small,.code,.tag{letter-spacing:1.5px;font:600 11px ui-monospace,monospace}.tag{border:1px solid #b4c5ba;border-radius:18px;padding:7px 12px}
+.hero{position:relative;isolation:isolate;overflow:hidden;background:#153f35;border-radius:19px;height:228px;color:#fff9df;padding:36px 38px}
+.hero svg{position:absolute;inset:0;width:100%;height:100%;z-index:-1}h1{font-size:38px;margin:17px 0 9px;letter-spacing:1px}
+.hero small{color:#f1ce87}.hero p{margin:0;font-size:15px;color:#d1e2d4}
+.search{margin:26px 0 18px;gap:12px}input,button,select,a{font:inherit;border-radius:10px;padding:12px 17px;border:1px solid #ccd4c9;background:white;color:inherit}
+input{min-width:100px;flex:1}button,a{cursor:pointer}button{background:#1c5543;color:#fff;border-color:#1c5543}
+button:hover,a:hover{background:#267055;color:white}a{display:inline-block;text-decoration:none;font-weight:600;font-size:14px;background:transparent;border-color:#92aa99}
+.meta{padding:14px 0 16px;color:#557164;font-size:13px}.meta b{color:#183c31;font-size:19px}
+.row{border-top:1px solid #d7ded3;gap:20px;padding:22px 0}.row[hidden]{display:none}.row div{flex:1}
+i{display:block;width:82px;height:68px;border-radius:11px;overflow:hidden;background:var(--sky);position:relative}i:before,i:after{content:"";position:absolute;inset:0;background:var(--back);clip-path:polygon(0 63%,28% 29%,48% 51%,72% 18%,100% 48%,100% 100%,0 100%)}i:after{background:var(--front);clip-path:polygon(0 68%,35% 56%,60% 72%,100% 45%,100% 100%,0 100%)}
+h2{margin:0 0 7px;font-size:18px}.row p{margin:0;color:#61746b;font-size:14px}.code{font-size:12px;color:#648075}
+footer{padding:20px 0;border-top:1px solid #d7ded3;color:#61746b}#empty{padding:36px 0}
+select{appearance:none;cursor:pointer;padding-right:40px;background-image:linear-gradient(45deg,transparent 50%,#285746 50%),linear-gradient(135deg,#285746 50%,transparent 50%);background-position:calc(100% - 20px) 52%,calc(100% - 15px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+</style></head><body><main>
+<header><div class="brand"><svg width="34" height="34" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#164733"/><path d="M5 22l8-12 5 8 4-6 7 11" fill="none" stroke="#f6e5ae" stroke-width="2.4"/></svg>山行 <small>TRAIL CLUB</small></div><span class="tag">MACDESK · LOCAL</span></header>
+<section class="hero">
+<svg viewBox="0 0 830 228" preserveAspectRatio="none" aria-hidden="true">
+<circle cx="663" cy="77" r="49" fill="#fcce7d"/><path fill="#91ac84" d="M304 212L472 118 514 122 566 80 609 96 667 56 696 83 730 74 800 118 830 95V228H304Z"/>
+<path fill="#5d906f" d="M288 228L407 161 479 151 542 119 582 131 612 99 647 127 719 93 787 116 830 110V228Z"/>
+<path fill="#326955" d="M245 228Q385 171 471 180T697 143T830 125V228Z"/>
+<path fill="#b7cdb2" d="M439 228Q482 188 597 185T799 152L830 150V228"/>
+<path fill="#e5d093" d="M483 228Q551 198 604 201T728 172Q681 204 591 208Q559 210 526 228"/>
+<path fill="#0b312b" d="M0 228L285 214 401 191 465 202 536 228ZM659 228Q711 182 830 169V228Z"/>
+<g id="pines" fill="#0a3129"></g><path d="M481 52q10 -3 15 5 3 -9 11 -9M516 37q7 -1 10 4 2 -6 9 -7" stroke="#f5e4b1" fill="none" stroke-width="1.6"/>
+</svg>
+<small>FIELD GUIDE &nbsp; / &nbsp; 01</small><h1>周末，去山里走走</h1><p>挑一条路线，安排半天的徒步。</p>
+</section>
+<div class="search"><input aria-label="搜索路线" type="search" placeholder="输入路线名称或地形"><select aria-label="难度"><option value="all">所有难度</option><option value="easy">轻松</option><option value="medium">适中</option></select><button aria-label="重置">重置</button></div>
+<div class="meta"><b>路线库</b><span id="count" aria-live="polite"></span></div>
+<div id="list"></div><div id="empty" hidden>没有匹配的路线，试试其他关键词。</div>
+<footer>离线示例 · 路线与里程均为虚构数据。</footer>
+<script>
+const trees = document.querySelector('#pines')
+for (const [x,y,h] of [[344,211,43],[378,205,62],[403,206,47],[440,217,76],[467,222,32],[729,214,53],[766,192,71],[800,192,107],[822,206,74]]) {
+ const p=document.createElementNS('http://www.w3.org/2000/svg','path')
+ p.setAttribute('d','M0 0L-11 38H-6L-17 69H-10L-21 100H21L10 69H17L6 38H11Z')
+ p.setAttribute('transform','translate('+x+' '+(y-h)+') scale('+(h/100)+')')
+ trees.append(p)
+}
+const trails=[
+ ['松林湖环线','湖畔 · 松林','4.8','轻松','#ffdc98','#87a886','#275949'],
+ ['北岭观景台','山脊 · 草甸','7.2','适中','#f6c9af','#bc8163','#633b39'],
+ ['月溪栈道','溪谷 · 湿地','3.5','轻松','#cae3ea','#80abb3','#345363'],
+ ['白桦岭','林间 · 山脊','6.4','适中','#fbdfac','#bca86b','#64572d'],
+ ['西湾海岸线','海滩 · 礁石','5.1','轻松','#b9dbcf','#629f9a','#21575b'],
+ ['云顶步道','草甸 · 山顶','8.9','适中','#dfd5e9','#958eac','#4e4669']
+]
+const list=document.querySelector('#list'),query=document.querySelector('input'),level=document.querySelector('select')
+for(const [index,[name,terrain,km,d,sky,back,front]] of trails.entries()){
+ const row=document.createElement('section')
+ row.className='row'
+ row.innerHTML='<span class="code">0'+(index+1)+'</span><i style="--sky:'+sky+';--back:'+back+';--front:'+front+'"></i><div><h2>'+name+'</h2><p>'+terrain+'　 /　'+km+' km　 /　'+d+'</p></div>'+(index===0?'<a aria-label="查看松林湖环线" href="#detail">查看路线 ↗</a>':'<span class="code">预览路线</span>')
+ list.append(row)
+}
+function filter(){
+ let n=0
+ Array.from(list.children).forEach((row,i)=>{
+   row.hidden=!(trails[i].slice(0,2).join(' ').includes(query.value.trim()) && (level.value==='all'||level.value===(trails[i][3]==='轻松'?'easy':'medium')))
+   if(!row.hidden)n++
+ })
+ document.querySelector('#count').textContent='共 '+n+' 条路线'
+ document.querySelector('#empty').hidden=n!==0
+}
+query.addEventListener('input',filter)
+level.addEventListener('change',filter)
+document.querySelector('button').onclick=()=>{query.value='';level.value='all';filter()}
+filter()
+</script></main></body></html>

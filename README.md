@@ -1,0 +1,53 @@
+![MacDesk • Local desktop control over MCP for macOS and Windows](docs/banner.svg)
+
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="https://github.com/Tabel0112/MacDesk/releases/latest">Download</a> ·
+  <a href="docs/tools.md">Tool guide</a> ·
+  <a href="SECURITY.md">Security</a> ·
+  <a href="CONTRIBUTING.md">Build &amp; test</a>
+</p>
+
+# MacDesk
+
+Use an AI client like Codex to work with the apps already open on your computer. MacDesk connects over the **Model Context Protocol (MCP)** using standard input and output. It reads the controls exposed by macOS Accessibility or Windows UI Automation. When an app only exposes a canvas, the client can request a window screenshot and try a window-relative click.
+
+> **Try it with a blank document.** “Use MacDesk to find my blank editor window. Enter ‘Hello, desktop’ once and read it back. Leave it unsaved. Stop if there’s more than one possible window.”
+
+| | Windows | macOS |
+|---|---|---|
+| Get started | [Setup and control panel](https://github.com/Tabel0112/MacDesk/releases/latest) | [Build from source](#macos) |
+| Desktop tools | 17, including one-call form search | 16, including read-only previews |
+| Local access | English and Chinese panel, optional two-hour access | System Settings → Privacy & Security |
+| Pause | **Pause now** in the panel | `desk_stop` for one connection, revoke Accessibility for a longer stop |
+
+## Windows
+
+1. On Windows 10 or 11 with .NET Framework 4.8, download **MacDesk-Windows-0.6.0-Setup.exe** from [Releases](https://github.com/Tabel0112/MacDesk/releases/tag/v0.6.0). This build is unsigned. Compare `Get-FileHash .\MacDesk-Windows-0.6.0-Setup.exe` with the published SHA-256 before running it.
+2. Open the installer as your usual Windows user. For a short session, check **Limit access to 2 hours**, then choose **Install and enable**. The panel adds a managed entry to your Codex configuration. Run **Self-test** and keep the test window in focus.
+3. Restart your client, start a new chat and ask it to check MacDesk’s `status`. Confirm version **0.6.0** and `paused: false`.
+
+Closing the panel leaves access unchanged. Choose **Pause now** when finished. To upgrade, close the previous panel and launch this installer. Choose **Upgrade and enable** if offered. Restart the client to drop its old connection. For removal, quit the client and choose **Uninstall** in the panel.
+
+## macOS
+
+Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/MacDesk/archive/refs/tags/v0.6.0.zip), move the extracted folder to a location you intend to keep. In that folder run
+
+```sh
+cd macos
+make
+python3 -B Tests/smoke.py
+codex mcp add macdesk -- "$PWD/bin/macdesk"
+```
+
+In **System Settings → Privacy & Security**, grant Accessibility to the process macOS identifies. Screen Recording is needed for window screenshots on macOS 14+. Restart the client and check `status`. The server starts unpaused. Remove the registration with `codex mcp remove macdesk` and revoke permissions when finished.
+
+## Working with the desktop
+
+- **Inspect before acting.** Select the intended window, inspect its controls and use the returned IDs. Reinspect after an action or when focus changes.
+- **Search without repeating a submission.** Windows can find a unique field and button, check the typed value and submit once. Web forms need the intended origin or an inspected pair. [See examples](docs/tools.md).
+- **Check the result.** An input event can reach the system while the app ignores it. Ask the client to read the updated control or view the resulting page.
+
+MacDesk runs locally. Your AI client may send window contents or screenshots to its provider. Keep secrets out of view. Some apps hide controls, block capture or reject input. Read the [access and privacy notes](SECURITY.md) before enabling control.
+
+[MIT license](LICENSE) · [Release notes](docs/release.md) · [Verification runs](https://github.com/Tabel0112/MacDesk/actions/workflows/verify.yml)

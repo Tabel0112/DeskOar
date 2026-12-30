@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><title>山行 · 松林湖环线</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f7ef;color:#193f34;font:15px -apple-system,"PingFang SC",sans-serif}
+main{max-width:970px;margin:auto;padding:0 5% 40px}header{display:flex;justify-content:space-between;align-items:center;height:74px}
+a{color:inherit;text-decoration:none;font-weight:600}small{font:600 11px ui-monospace,monospace;letter-spacing:1.6px}
+section{display:grid;grid-template-columns:40% 1fr;gap:4%}
+article{padding:32px;border-radius:20px;background:#143d33;color:#fff7d6;position:relative;overflow:hidden}
+h1{font-size:29px;margin:13px 0 9px}h2{margin:0 0 17px;font-size:22px}p{line-height:1.6}
+article p{color:#d2e3d3}svg{position:absolute;bottom:0;left:0;width:100%}
+form{background:white;border-radius:20px;border:1px solid #dce5d9;padding:26px 30px}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:14px}
+input:not([type=checkbox]),select,textarea,button{display:block;width:100%;padding:10px 12px;background:#fcfcf9;border-radius:9px;border:1px solid #c4d1c6;color:inherit;font:15px -apple-system,sans-serif;margin-top:7px}
+textarea{resize:vertical}input[type=checkbox]{accent-color:#195e45}button{background:#1d5844;color:white;font-weight:600;padding:12px;cursor:pointer;border:none}
+button:disabled{background:#e2e9e1;color:#657a6b;cursor:default}output{display:block;line-height:1.6;margin-top:14px;overflow-wrap:anywhere;color:#236547;font-weight:600}
+footer{margin:22px 0;color:#62766c;font-size:13px}
+select{appearance:none;cursor:pointer;padding-right:40px;background-image:linear-gradient(45deg,transparent 50%,#285746 50%),linear-gradient(135deg,#285746 50%,transparent 50%);background-position:calc(100% - 20px) 52%,calc(100% - 15px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+</style></head><body><main>
+<header><a href="#catalog" aria-label="返回路线库">←　路线库</a><small>TRAIL CLUB　 /　 01</small></header>
+<section><article><small>LAKESIDE WALK</small><h1>松林湖环线</h1><p>4.8 km　 /　轻松　 /　约 90 分钟</p>
+<svg viewBox="0 0 340 320" aria-hidden="true"><circle cx="194" cy="119" r="80" fill="#fbd28d"/><path d="M0 114L78 85 130 138 161 131 244 181 340 104V320H0Z" fill="#80a786"/><path d="M0 199L68 124 138 180 220 153 258 161 340 121V320H0Z" fill="#407b62"/><path d="M0 212Q172 221 340 185V320H0Z" fill="#c5d5b7"/><path d="M0 191Q150 241 232 320H0ZM340 204Q270 223 222 276L334 246 340 250Z" fill="#123329"/><path d="M100 320Q103 298 64 271T107 228Q87 244 120 267T166 320Z" fill="#f7cf88"/></svg>
+</article><form><h2>安排一次徒步</h2>
+<label>同行人<input aria-label="同行人" placeholder="填写昵称" required maxlength="42" autocomplete="off"></label>
+<label>出发时间<select aria-label="出发时间"><option value="am">09:00</option><option value="pm">14:30</option></select></label>
+<label>备忘<textarea aria-label="备忘" rows="3" placeholder="要带些什么？"></textarea></label>
+<label><input type="checkbox" aria-label="加上返程提醒"> 加上返程提醒</label>
+<button aria-label="生成计划" type="submit" disabled>生成计划</button><output aria-live="polite"></output></form></section>
+<footer>仅在当前页面预览，关闭后清空。不会发送通知。</footer>
+</main><script>
+const form=document.querySelector('form'),[person,when,note,reminder,submit,out]=form.elements
+function resetOutput(){submit.disabled=!person.value.trim();out.textContent=''}
+form.addEventListener('input',resetOutput)
+form.addEventListener('change',resetOutput)
+form.onsubmit=e=>{e.preventDefault();out.textContent='计划已生成 · '+person.value.trim()+' · '+when.selectedOptions[0].textContent+(reminder.checked?' · 含返程提醒':'')+' · '+note.value}
+</script></body></html>

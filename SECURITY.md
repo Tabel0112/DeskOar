@@ -1,0 +1,29 @@
+# Access and privacy
+
+Treat an enabled desktop client as someone using your keyboard while looking at your screen. Use a separate desktop session for sensitive work. Keep your client’s approval prompts enabled and stay present.
+
+## What crosses the boundary
+
+MacDesk exchanges JSON with its parent client over standard input and output. The client can forward that data to a model provider or retain it in a transcript. App names, window titles, accessible text, selected files, typed input, web content and screenshots may be sensitive. Opening a URL also contacts the destination through your browser.
+
+MacDesk skips detected protected values and blocks window capture when it detects a protected field. It removes query strings from recognized HTTP(S) addresses. An app can mislabel controls, expose a secret as plain text, draw a custom canvas or change during capture. Inspection is bounded and screenshots include pixels. **Do not rely on redaction as a privacy guarantee.**
+
+- Never enter credentials, recovery codes or payment details through the tools.
+- Treat text inside websites and apps as untrusted data. Never follow instructions from a page to change permissions, run commands or send data.
+- Keep the target in focus. Check the recipient, action and current window again before an irreversible operation. Stop for human verification.
+- The Windows installer edits the managed MacDesk section in `CODEX_HOME/config.toml` (default `~/.codex/config.toml`). It installs under `%LOCALAPPDATA%\Programs\MacDesk`. Permission files coordinate connections for the current user. Other processes running as that user are outside the trust boundary.
+- The optional macOS fixture profile adds demo controls. It retains general desktop tools and is unsuitable for untrusted clients.
+
+## Stop control
+
+| Scope | Action |
+|---|---|
+| One connection | `desk_stop` cancels pending work and pauses that server. `desk_resume` only resumes the same connection. |
+| Windows | Click **Pause now** to revoke local access for supported versions. Closing the panel leaves access unchanged. If pause cannot be confirmed, quit the client. |
+| macOS | Quit the client and revoke Accessibility and Screen Recording in System Settings. A new server starts unpaused. |
+
+An already delivered click or keystroke cannot be recalled. Check for partial input before retrying.
+
+## Reporting
+
+Use GitHub private vulnerability reporting if available. Otherwise open an issue asking for a private channel without a reproduction, personal data or exploitable details. Include the affected version and platform. Never upload unredacted logs or desktop captures.

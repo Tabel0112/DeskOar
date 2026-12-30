@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="396" viewBox="0 0 1280 396" role="img" aria-labelledby="title desc">
+  <title id="title">MacDesk</title>
+  <desc id="desc">Desktop control over MCP for macOS and Windows. Two overlapping application windows and a cursor.</desc>
+  <defs>
+    <linearGradient id="base" x2="1" y2="0.3"><stop stop-color="#0c1b32"/><stop offset="1" stop-color="#12384a"/></linearGradient>
+    <linearGradient id="glass" x2="0.75" y2="1"><stop stop-color="#78f3d1"/><stop offset="1" stop-color="#35aca9"/></linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#aadbcf" opacity=".25"/></pattern>
+  </defs>
+  <rect width="1280" height="396" rx="26" fill="url(#base)"/>
+  <rect x="643" y="22" width="600" height="352" fill="url(#dots)"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif">
+    <g fill="#7df6d2">
+      <path d="M78 82h22m-11-11v22m-8-19 16 16m0-16L81 90" stroke="#7df6d2" stroke-width="3.5" stroke-linecap="round"/>
+      <text x="118" y="89" font-size="18" font-weight="600" letter-spacing="3">LOCAL MCP SERVER</text>
+    </g>
+    <text x="72" y="201" fill="#f5fbff" font-size="111" font-weight="700" letter-spacing="-5">MacDesk</text>
+    <text x="79" y="258" fill="#d8e5ee" font-size="30">Give your AI client a hand on the desktop.</text>
+    <g transform="translate(81 308)" fill="#a9c4d2" font-size="21" font-weight="500">
+      <text y="11">macOS</text><circle cx="95" cy="4" r="3" fill="#6fe5c6"/>
+      <text x="119" y="11">Windows</text><circle cx="230" cy="4" r="3" fill="#6fe5c6"/>
+      <text x="254" y="11">MIT License</text>
+    </g>
+  </g>
+  <g transform="translate(736 64)">
+    <rect width="315" height="209" rx="19" fill="#183753" stroke="#6894a9" stroke-width="2"/>
+    <path d="M0 45h315" stroke="#6894a9" stroke-width="2"/>
+    <g fill="#a9c3d6"><circle cx="26" cy="23" r="6"/><circle cx="47" cy="23" r="6"/><circle cx="68" cy="23" r="6"/></g>
+    <path d="M28 81h139M28 106h53M28 131h53M28 156h53" stroke="#62859b" stroke-width="10" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(848 133)">
+    <rect y="12" width="311" height="198" rx="19" fill="#081e32" opacity=".58"/>
+    <rect width="311" height="198" rx="19" fill="#edf9fa"/>
+    <path d="M0 45h311" stroke="#c9d9e3" stroke-width="2"/>
+    <path d="M201 23h13m24-5h10v10h-10zM274 18l10 10m0-10-10 10" stroke="#416377" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <rect x="24" y="69" width="263" height="48" rx="12" fill="white" stroke="#2db09c" stroke-width="3"/>
+    <circle cx="49" cy="91" r="9" fill="none" stroke="#0e5464" stroke-width="3"/>
+    <path d="m56 98 7 7" stroke="#0e5464" stroke-width="3" stroke-linecap="round"/>
+    <path d="M82 93h90" stroke="#8dafbc" stroke-width="8" stroke-linecap="round"/>
+    <rect x="24" y="137" width="114" height="38" rx="11" fill="url(#glass)"/>
+    <path d="M70 156h21m-7-7 7 7-7 7" stroke="#103147" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <path d="m1074 231 105 43-42 15 23 44-24 12-22-45-29 33z" fill="#10243a" stroke="#f8ffff" stroke-width="7" stroke-linejoin="round"/>
+  <path d="m1063 218-12-13m25 6v-17m-18 36h-18" stroke="#16a688" stroke-width="5" stroke-linecap="round"/>
+</svg>

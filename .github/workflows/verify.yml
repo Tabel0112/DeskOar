@@ -1,0 +1,80 @@
+name: Verify
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and check the core MCP server
+        working-directory: macos
+        run: |
+          make
+          python3 -B Tests/smoke.py
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and run isolated tests
+        run: python -B check.py
+      - name: Test packaged stdio server
+        run: python -B tests/protocol.py build/MacDesk-Setup.exe --mcp
+      - name: Install and exercise the Windows panel
+        shell: powershell
+        run: ./tests/HostedPanel.ps1
+      - name: Package the tested executable
+        run: |
+          $exe = 'build/MacDesk-Setup.exe'
+          $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $exe).Path).FileVersion
+          $version = ([version]$version).ToString(3)
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and "v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag mismatch" }
+          $name = "MacDesk-Windows-$version-Setup.exe"
+          New-Item -ItemType Directory -Path dist
+          Copy-Item $exe "dist/$name"
+          $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: windows/dist/*
+          if-no-files-found: error
+          retention-days: 7
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+      - name: Verify checksum and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "MacDesk $GITHUB_REF_NAME" --notes-file docs/release.md dist/*

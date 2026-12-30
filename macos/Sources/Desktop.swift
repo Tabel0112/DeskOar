@@ -1,0 +1,121 @@
+import AppKit
+import ApplicationServices
+
+// Keep the legacy demo tools strict. Only desk_* accepts general desktop targets.
+@MainActor enum DesktopTools {
+    private static let token: Object = ["type":"string", "minLength":1, "maxLength":160]
+    private static let bundle: Object = ["type":"string", "minLength":1, "maxLength":255]
+    private static let point: Object = ["type":"integer", "minimum":0, "maximum":65535]
+    private static let position = ["snapshot":token, "x":point, "y":point]
+    static let tools = [
+        Tool("desk_apps", "List running GUI apps, bundle IDs and PIDs. Does not inspect their windows.", readOnly:true),
+        Tool("desk_open_app", "Launch or activate an installed app by bundle ID. Use returned pid with desk_windows.",
+             ["bundleId":bundle]),
+        Tool("desk_open_url", "Open an authorized HTTP(S) URL in the default browser or a specified registered handler. Returns pid, not proof of page load.",
+             ["url":["type":"string","minLength":1,"maxLength":8192], "bundleId":bundle], optional:["bundleId"]),
+        Tool("desk_windows", "List one app's Accessibility windows by pid. Replaces all previous window IDs and snapshots.",
+             ["pid":["type":"integer","minimum":1,"maximum":2147483647]], readOnly:true),
+        Tool("desk_focus", "Bring one window from desk_windows to the front and request the Chromium accessibility tree. Use even if focused when web content is missing. Follow with desk_inspect.", ["window":token]),
+        Tool("desk_inspect", "Inspect a focused window for a fresh snapshot, control IDs, actions and window-relative frames in points. limit caps rows. Optional previewNodes caps traversal for a read-only preview without IDs or snapshot. Reinspect after each action.",
+             ["window":token, "limit":["type":"integer","minimum":1,"maximum":500,"default":180],
+              "previewNodes":["type":"integer","minimum":1,"maximum":1500]], readOnly:true, optional:["limit","previewNodes"]),
+        Tool("desk_action", "Use a listed control action. setValue replaces the entire field and requires a fully shown original value and new text. Supply no text for press or focus. Inspect again to verify.",
+             ["snapshot":token, "id":token, "action":["type":"string","enum":["press","focus","setValue"]],
+              "text":["type":"string","maxLength":8192]], optional:["text"]),
+        Tool("desk_screenshot", "Capture only the inspected window as PNG. Requires Screen Recording. Scale image coordinates to logicalWidth and logicalHeight before clicking.",
+             ["snapshot":token], readOnly:true),
+        Tool("desk_click_at", "Use the system pointer to click at x,y in logical points from the window top left. Confirm visually before using. Reinspect to verify.",
+             position.merging(["button":["type":"string","enum":["left","right"],"default":"left"],
+                               "count":["type":"integer","minimum":1,"maximum":2,"default":1]]) { a,_ in a },
+             optional:["button","count"]),
+        Tool("desk_scroll", "Use the system pointer to scroll at x,y in logical points from the window top left. Positive pixels scroll down. Inspect to verify.",
+             position.merging(["pixels":["type":"integer","minimum":-4096,"maximum":4096]]) { a,_ in a }),
+        Tool("desk_type", "Send single-line Unicode text to the focused editable input. Never enter secrets. Check postedCharacters and inspect before retrying partial input.",
+             ["snapshot":token, "text":["type":"string","minLength":1,"maxLength":512]]),
+        Tool("desk_key", "Send one key to the focused window. Optional modifiers are cmd, shift, option, ctrl joined with +. Shortcuts and Return can change or submit data. Inspect to verify.",
+             ["snapshot":token,"key":["type":"string","enum":DesktopInput.keys],
+              "modifiers":["type":"string","minLength":1,"maxLength":32]], optional:["modifiers"]),
+        Tool("desk_release", "Forget all general desktop handles in this connection. Does not close apps or tabs.")
+    ]
+}
+
+@MainActor final class Desktop {
+    private var ax = DesktopAX()
+
+    private func describe(_ app: NSRunningApplication) -> Object {
+        ["pid":Int(app.processIdentifier), "name":app.localizedName ?? "",
+         "bundleId":app.bundleIdentifier ?? "", "active":app.isActive, "hidden":app.isHidden]
+    }
+
+    private func open(bundle: String?, address: String?) async throws -> Object {
+        let workspace = NSWorkspace.shared
+        var appURL: URL?
+        if let bundle {
+            guard bundle.range(of: #"^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$"#, options:.regularExpression) != nil,
+                  let installed = workspace.urlForApplication(withBundleIdentifier: bundle),
+                  Bundle(url:installed)?.bundleIdentifier == bundle
+            else { throw NativeError("Use the exact bundle ID of an installed application.", code:"INVALID_ARGUMENT") }
+            appURL = installed
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.promptsUserIfNeeded = false
+        config.addsToRecentItems = false
+        let launched: NSRunningApplication
+        if let address {
+            guard !address.contains("\\"), !address.contains(where: { $0.isWhitespace }),
+                  let url = URL(string:address), let scheme = url.scheme?.lowercased(),
+                  ["http","https"].contains(scheme), url.host?.isEmpty == false,
+                  url.user == nil, url.password == nil
+            else { throw NativeError("Provide a complete HTTP(S) URL without credentials or spaces.", code:"INVALID_ARGUMENT") }
+            guard let handler = appURL ?? workspace.urlForApplication(toOpen:url),
+                  workspace.urlsForApplications(toOpen:url).contains(where: {
+                      $0.resolvingSymlinksInPath() == handler.resolvingSymlinksInPath()
+                  }) else { throw NativeError("No matching registered browser for this URL.", code:"ACTION_UNAVAILABLE") }
+            try Task.checkCancellation()
+            launched = try await workspace.open([url], withApplicationAt:handler, configuration:config)
+        } else if let appURL {
+            try Task.checkCancellation()
+            launched = try await workspace.openApplication(at:appURL, configuration:config)
+        } else { throw NativeError("Missing bundle ID.", code:"INVALID_ARGUMENT") }
+        return describe(launched)
+    }
+
+    func call(_ name: String, _ args: Object) async throws -> Object {
+        try Task.checkCancellation()
+        // The server validates all required fields and types before dispatch.
+        let window = args["window"] as? String ?? ""
+        let snapshot = args["snapshot"] as? String ?? ""
+        switch name {
+        case "desk_apps":
+            let apps = NSWorkspace.shared.runningApplications.filter {
+                $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier > 0
+            }
+            return ["apps":apps.map(describe)]
+        case "desk_open_app", "desk_open_url":
+            ax = DesktopAX()
+            return try await open(bundle:args["bundleId"] as? String, address:args["url"] as? String)
+        case "desk_windows":
+            ax = DesktopAX()
+            return try await ax.windows(pid:(args["pid"] as! NSNumber).int32Value)
+        case "desk_focus":
+            ax.invalidate()
+            return try await ax.focus(window)
+        case "desk_inspect":
+            ax.invalidate()
+            return try ax.inspect(window, limit:args["limit"] as? Int ?? 180, previewNodes:args["previewNodes"] as? Int)
+        case "desk_action":
+            let action = args["action"] as! String
+            guard (action == "setValue") == (args["text"] != nil) else {
+                throw NativeError("Supply text only for setValue, including an empty string to clear.", code:"INVALID_ARGUMENT")
+            }
+            return try ax.perform(snapshot, id:args["id"] as! String, action:action, text:args["text"] as? String)
+        case "desk_screenshot","desk_click_at","desk_scroll","desk_type","desk_key":
+            defer { if name != "desk_screenshot" { ax.invalidate() } }
+            return try await DesktopInput.call(name,args, ax:ax, snapshot:snapshot)
+        case "desk_release":
+            ax = DesktopAX()
+            return ["released":true]
+        default: throw NativeError("Unknown desktop tool.")
+        }
+    }
+}
