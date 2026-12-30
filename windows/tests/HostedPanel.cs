@@ -78,10 +78,12 @@ static class HostedPanel
             foreach(var caption in new[]{"Uninstall MacDesk","MacDesk"}) {
                 Wait(caption,()=>{
                     var filter=new AndCondition(new PropertyCondition(Element.ProcessIdProperty,panel.Id),
-                        new PropertyCondition(Element.NameProperty,caption));
+                        new PropertyCondition(Element.NameProperty,caption),
+                        new PropertyCondition(Element.ControlTypeProperty,ControlType.Window));
                     var dialog=owner.FindFirst(TreeScope.Descendants,filter) ??
                         Element.RootElement.FindFirst(TreeScope.Children,filter);
-                    if (dialog==null) return false;
+                    if (dialog==null || dialog.FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(Element.NameProperty,"OK"))==null) return false;
                     root=dialog;
                     return true;
                 });
@@ -89,6 +91,9 @@ static class HostedPanel
             }
             if (!panel.WaitForExit(10000) || File.Exists(shortcut) || Directory.GetFiles(home,"*.exe").Length>0)
                 throw new Exception("Uninstall did not finish");
+            var settings=Path.Combine(config,"config.toml");
+            if (File.Exists(settings) && File.ReadAllText(settings).Contains("[mcp_servers.macdesk]"))
+                throw new Exception("Codex registration was not removed");
             if (!linked) throw new Exception("Missing shortcut");
             Console.WriteLine("PASS language switch, global pause and native uninstall");
             return 0;
