@@ -18,6 +18,7 @@ namespace DeskOar
         static bool NormalFile(string path) => File.Exists(path) && !Linked(Paths.Home) && !Linked(path);
         // 0.1.0–0.1.2 shared a path. Match each release only at its own install path.
         static readonly (string Path,long Size,string Hash)[] PreviousReleases = {
+            (Paths.V80Installed,178688,"1dc82094aaece63f5629bc82afd4dd4c320bb8bb879ec9275d63f39a317923b7"),
             (Paths.V71Installed,162816,"e7b10b59796de8d89013d2d0f8d7aa184d2f30804c4ac0173e8a4fcf48969c19"),
             (Paths.V70Installed,161792,"982962b8284ac3eff25514867b86b8d544fbacf234bc373595760f6048fc0c8c"),
             (Paths.V60Installed,153088,"cb37b85752ed858feee771830db48c69e022006bdab806762d79e5fe7d642d71"),

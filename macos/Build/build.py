@@ -36,6 +36,8 @@ func localPageHTML(_ page: String) throws -> String {
     return html
 }
 """
+source = (root.parent/'dom/page.js').read_bytes()
+swift += 'let domScript = String(data:Data(base64Encoded:"' + base64.b64encode(source).decode() + '")!, encoding:.utf8)!\n'
 destination = root / "bin"
 destination.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=destination) as tmp:

@@ -2,6 +2,7 @@
 import base64
 import faulthandler
 import statistics
+import sys
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -12,6 +13,8 @@ import threading
 import time
 
 from protocol import server
+sys.path.insert(0,str(Path(__file__).resolve().parents[2] / "benchmarks"))
+from dom_flow import DEMO, exercise
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>DeskOar {title}</title>
 <style>
@@ -33,6 +36,12 @@ button{{display:block;width:220px;height:90px;background:#079e92;color:white;bor
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/controls?"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(DEMO.encode())
+            return
         if self.path == "/catalog":
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -190,6 +199,10 @@ def run(stack, c, url):
     print("PASS Ctrl+Tab, Edge reading and focus back to Chrome",flush=True)
     _, window = visit(stack, c, "chrome", [url + "/catalog"])
     catalog(c, window, url)
+    def reject(code, **args):
+        return c.call("desk_dom", code, **args)
+    exercise(c, url, reject)
+    exercise(c, url, reject, browser="edge", sample=False)
     launch = c.call("desk_open_app", app="notepad")
     assert launch["launchRequested"]
     def notepad():
@@ -206,7 +219,7 @@ def run(stack, c, url):
 if __name__ == "__main__":
     if os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted" or os.environ.get("RUNNER_OS")!="Windows":
         raise SystemExit("Requires a disposable GitHub Windows runner.")
-    installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/MacDesk/DeskOar-0.8.0.exe"
+    installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/MacDesk/DeskOar-0.9.0.exe"
     start = time.monotonic()
 
     def report(stage):

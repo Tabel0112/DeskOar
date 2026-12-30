@@ -49,9 +49,9 @@ namespace DeskOar
 
     internal sealed class Protocol
     {
-        internal const string Version = "0.8.0";
+        internal const string Version = "0.9.0";
         static readonly string[] Versions = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" };
-        const string Instructions = "Use authorized targets only. Stop on human verification. Use desk_apps for window IDs. Use desk_inspect mode=read for text or rows for repeated labels. Request after=read and waitFor on actions to observe without repeating. For appearance inspect in full mode then request desk_screenshot. " +
+        const string Instructions = "Use authorized targets only. For fresh web tasks prefer desk_dom in its own temporary browser. Existing windows and logins need desktop tools. Never replay an uncertain operation. Stop on human verification. Use desk_apps for window IDs. Use desk_inspect mode=read for text or rows for repeated labels. Request after=read and waitFor on actions to observe without repeating. For appearance inspect in full mode then request desk_screenshot. " +
             "For a focused native form use desk_search(window,query). For web forms include the authorized expectedOrigin or inspect first. " +
             "Use returned searchPairs when selection is required. Never re-submit just to wait. Inspect the window to verify results. " +
             "List apps and windows for other tasks. If focused, inspect directly. Otherwise first tell the user to switch to the target during desk_focus if it flashes, without replying. Use each fresh snapshot for one action. " +
@@ -122,6 +122,24 @@ namespace DeskOar
         {
             var keys = "abcdefghijklmnopqrstuvwxyz0123456789".Select(c => c.ToString()).Concat(
                 "return enter tab space escape delete backspace left right up down home end pageup pagedown".Split(' '));
+            yield return new Tool("desk_dom", "Use a temporary Chrome or Edge window, separate from existing logins. open(url,browser?) returns tab. tabs lists pages, switch(tab) activates one. read(tab,expectedOrigin) returns items and snapshot. Always include tab, expectedOrigin and latest snapshot for search(query,submit?,id?), click(id), fill(id,text), select(id,text), scroll(pixels,id?), back or forward. Only override known text with expectedPrevious. waitFor watches returned items without repeating the action. On navigation or uncertainty read again. close ends the entire temporary session.", false,
+                new Map {
+                    ["op"]=Choice("open","tabs","switch","close","read","search","click","fill","select","scroll","back","forward"),
+                    ["url"]=Text(1,8192),
+                    ["browser"]=Choice("chrome","edge"),
+                    ["tab"]=Text(1,160),
+                    ["expectedOrigin"]=Text(1,1024),
+                    ["snapshot"]=Text(1,160),
+                    ["id"]=Text(1,160),
+                    ["text"]=Text(1,512),
+                    ["expectedPrevious"]=Text(1,512),
+                    ["query"]=Text(1,256),
+                    ["submit"]=Choice("button","enter","live"),
+                    ["pixels"]=Number(-5000,5000),
+                    ["waitFor"]=Text(1,256),
+                    ["waitMs"]=Number(0,5000),
+                    ["limit"]=Number(1,250)
+                }, "url","browser","tab","expectedOrigin","snapshot","id","text","expectedPrevious","query","submit","pixels","waitFor","waitMs","limit");
             yield return new Tool("status", "Check version, localAccess, localPaused and connectionPaused. If the panel version differs, restart the client. Only a connection pause can be resumed here.", true);
             yield return new Tool("desk_apps", "List apps. Get IDs for the active window and unambiguous background windows. Only the active title is included. Use desk_windows for details.", true);
             yield return new Tool("desk_open_app", "Launch a listed app from standard locations. Prefer desk_apps for running apps. Check desk_apps for the actual process.", false,
@@ -157,7 +175,7 @@ namespace DeskOar
                 new Map { ["snapshot"] = Text(), ["text"] = Text(1, 512) });
             yield return new Tool("desk_key", "Send one key. Join unique modifiers ctrl, alt, shift with +. Alt+Left or Alt+Right can navigate browser history. Shortcuts and Enter can submit data.", false,
                 new Map { ["snapshot"] = Text(), ["key"] = Choice(keys.ToArray()), ["modifiers"] = Text(1, 32) }, "modifiers");
-            yield return new Tool("desk_release", "Forget desktop handles without closing applications or tabs.", false);
+            yield return new Tool("desk_release", "Forget desktop handles and close the temporary DOM browser only.", false);
             yield return new Tool("desk_stop", "Cancel active and queued work on this connection, invalidate handles and pause. Cannot undo sent events.", false);
             yield return new Tool("desk_resume", "Resume this connection only. Never grants local access. Check paused in the result. Re-list windows and inspect again. Cancelled calls are never replayed.", false);
         }
@@ -254,6 +272,31 @@ namespace DeskOar
                     string text=(string)args[key];
                     if (string.IsNullOrWhiteSpace(text) || text.IndexOfAny(new[]{'\u2028','\u2029'})>=0)
                         throw new DeskError("INVALID_ARGUMENT","Provide nonblank single-line "+key+".");
+                }
+                if (Name=="desk_dom") {
+                    string requiredKeys="", optionalKeys="";
+                    switch ((string)args["op"]) {
+                        case "open": requiredKeys="url"; optionalKeys="browser"; break;
+                        case "tabs": requiredKeys=""; optionalKeys=""; break;
+                        case "switch": requiredKeys="tab"; optionalKeys=""; break;
+                        case "close": requiredKeys=""; optionalKeys=""; break;
+                        case "read": requiredKeys="tab expectedOrigin"; optionalKeys="waitFor waitMs limit"; break;
+                        case "search": requiredKeys="tab expectedOrigin snapshot query"; optionalKeys="waitFor waitMs limit expectedPrevious submit id"; break;
+                        case "click": requiredKeys="tab expectedOrigin snapshot id"; optionalKeys="waitFor waitMs limit"; break;
+                        case "fill": requiredKeys="tab expectedOrigin snapshot id text"; optionalKeys="waitFor waitMs limit expectedPrevious"; break;
+                        case "select": requiredKeys="tab expectedOrigin snapshot id text"; optionalKeys="waitFor waitMs limit"; break;
+                        case "scroll": requiredKeys="tab expectedOrigin snapshot pixels"; optionalKeys="waitFor waitMs limit id"; break;
+                        case "back": requiredKeys="tab expectedOrigin snapshot"; optionalKeys=""; break;
+                        case "forward": requiredKeys="tab expectedOrigin snapshot"; optionalKeys=""; break;
+                    }
+                    var must=("op "+requiredKeys).Trim().Split(' ');
+                    if (!must.All(args.ContainsKey) || args.Keys.Except(must.Concat(optionalKeys.Split(' '))).Any() ||
+                        (args.ContainsKey("url") && SearchOrigin((string)args["url"])==null) ||
+                        (args.ContainsKey("expectedOrigin") && SearchOrigin((string)args["expectedOrigin"],true)==null) ||
+                        (args.ContainsKey("pixels") && (int)args["pixels"]==0) ||
+                        new[]{"query","text","expectedPrevious"}.Any(k=>args.ContainsKey(k) && String.IsNullOrWhiteSpace((string)args[k])))
+                        throw new DeskError("INVALID_ARGUMENT","Check arguments for this DOM operation. Use HTTP(S) without credentials.");
+                    return;
                 }
                 if (Name!="batch_step" && Name!="desk_inspect" && !args.ContainsKey("after") &&
                     (args.ContainsKey("waitFor") || (Name!="desk_search" && args.ContainsKey("waitMs"))))

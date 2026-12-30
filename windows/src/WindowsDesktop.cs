@@ -14,7 +14,7 @@ using Element = System.Windows.Automation.AutomationElement;
 namespace DeskOar
 {
     // One instance per stdio connection, called serially on the MTA thread.
-    internal sealed partial class WindowsDesktop : IDesktop
+    internal sealed partial class WindowsDesktop : IDesktop, IDisposable
     {
         [StructLayout(LayoutKind.Sequential)]
         struct Bounds { public int Left, Top, Right, Bottom; }
@@ -147,9 +147,12 @@ namespace DeskOar
         static DeskError Unavailable() => new DeskError("ACTION_UNAVAILABLE", "Choose an available action on a visible, enabled, non-password control.");
         static DeskError Invalid() => new DeskError("INVALID_ARGUMENT", "Invalid desktop arguments.");
 
+        public void Dispose() { dom.Close(); }
+        readonly DomSession dom = new DomSession();
         public Map Call(string name, Map args, CancellationToken cancel)
         {
             if (name == "desk_release") {
+                dom.Close();
                 latest = null;
                 windows.Clear();
                 return Data("released",true);
@@ -160,6 +163,12 @@ namespace DeskOar
                     case "status": case "desk_status":
                         return Data("backend","Windows UI Automation","interactive",Environment.UserInteractive,
                             "snapshotSeconds",120,"screenCapture","PrintWindow","input","SendInput");
+                    case "desk_dom":
+                        latest = null;
+                        CheckPermission(cancel);
+                        var page = dom.Call(args, cancel, () => CheckPermission(cancel));
+                        CheckPermission(cancel);
+                        return page;
                     case "desk_apps": return ListWindows(null, cancel);
                     case "desk_open_app": case "desk_open_url":
                         latest = null;
@@ -270,7 +279,7 @@ namespace DeskOar
             return Data("apps",rows);
         }
 
-        static string Executable(string app)
+        internal static string Executable(string app)
         {
             string system = Environment.SystemDirectory;
             switch (app) {
@@ -366,13 +375,21 @@ namespace DeskOar
         static CacheRequest Metadata(string mode="full")
         {
             var request = new CacheRequest { TreeScope=TreeScope.Element };
-            foreach (var property in new[] { Element.NameProperty, Element.ControlTypeProperty, Element.IsPasswordProperty,
-                Element.IsEnabledProperty, Element.IsOffscreenProperty, Element.BoundingRectangleProperty })
-                request.Add(property);
+            request.Add(Element.IsPasswordProperty);
+            if (mode=="ancestor") {
+                request.TreeFilter=Automation.RawViewCondition;
+                return request;
+            }
+            request.Add(Element.IsOffscreenProperty);
+            if (mode!="group") request.Add(Element.BoundingRectangleProperty);
+            if (mode=="mask") return request;
+            request.Add(Element.NameProperty);
+            request.Add(Element.ControlTypeProperty);
+            request.Add(Element.IsEnabledProperty);
             if (mode=="tabs") {
                 request.Add(Element.IsSelectionItemPatternAvailableProperty);
                 request.Add(SelectionItemPattern.IsSelectedProperty);
-            } else if (mode!="read" && mode!="rows") {
+            } else if (mode=="full") {
                 request.Add(Element.IsKeyboardFocusableProperty);
                 request.Add(Element.IsInvokePatternAvailableProperty);
                 request.Add(Element.IsTogglePatternAvailableProperty);
@@ -385,29 +402,34 @@ namespace DeskOar
         {
             // Renderer descendants can have another PID. Require the actual UIA ancestor,
             // and reject protected ancestors (including children of password controls).
+            // Fetch each ancestor's protection flag with this live parent lookup.
+            // The starting element may carry stale inspection metadata.
+            var metadata=Metadata("ancestor");
             for (int depth=0; depth<64 && element!=null; depth++) {
-                if (element.Current.IsPassword) return false;
+                if (depth==0 ? element.Current.IsPassword : element.Cached.IsPassword) return false;
                 if (Same(element,s.Root)) return true;
-                element = TreeWalker.RawViewWalker.GetParent(element);
+                element = TreeWalker.RawViewWalker.GetParent(element,metadata);
             }
             return false;
         }
+        static bool InFrame(Rect frame,Snapshot s) => !frame.IsEmpty && frame.Width>0 && frame.Height>0 &&
+            s.Frame.IntersectsWith(frame);
+
         static Node VisibleInfo(Element e, Snapshot s, bool web)
         {
             var info = e.Cached;
             var n = new Node { Element=e, Role=info.ControlType, Frame=info.BoundingRectangle,
                 Secure=info.IsPassword, Enabled=info.IsEnabled, Offscreen=info.IsOffscreen };
             n.Web = web || n.Role == ControlType.Document;
-            n.Visible = !info.IsOffscreen && !n.Frame.IsEmpty && n.Frame.Width>0 && n.Frame.Height>0 &&
-                s.Frame.IntersectsWith(n.Frame);
+            n.Visible = !n.Offscreen && InFrame(n.Frame,s);
             n.Label = n.Secure ? "[secure]" : (info.Name ?? "");
             return n;
         }
         static Node Describe(Element e, Snapshot s, bool web)
         {
             var n=VisibleInfo(e,s,web);
-            n.Focusable=e.Cached.IsKeyboardFocusable;
             if (n.Secure || !n.Enabled || !n.Visible) return n;
+            n.Focusable=e.Cached.IsKeyboardFocusable;
             if (true.Equals(e.GetCachedPropertyValue(Element.IsInvokePatternAvailableProperty))) n.Press="invoke";
             else if (true.Equals(e.GetCachedPropertyValue(Element.IsTogglePatternAvailableProperty))) n.Press="toggle";
             else if (true.Equals(e.GetCachedPropertyValue(Element.IsSelectionItemPatternAvailableProperty))) n.Press="select";

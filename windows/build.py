@@ -26,6 +26,7 @@ elif mode=='release-test':
 elif mode=='search-test':
     args+=['-out:build/SearchTests.exe','src/Protocol.cs','src/SearchPolicy.cs','tests/SearchTests.cs']
 elif mode=='setup':
+    args+=['-resource:../dom/page.js,DeskOar.dom.js']
     args+=['-target:winexe','-out:build/DeskOar-Setup.exe','-win32manifest:app.manifest','-win32icon:DeskOar.ico']
     args+=sorted(str(f) for f in Path('src').glob('*.cs'))
 else:

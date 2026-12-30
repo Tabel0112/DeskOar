@@ -1,7 +1,7 @@
-.PHONY: all test view-test codex-test web-test web-codex-test desktop-test browser-test cancel-test benchmark codex-gui-test
+.PHONY: all test dom-test view-test codex-test web-test web-codex-test desktop-test browser-test cancel-test benchmark codex-gui-test
 all: bin/deskoar
 
-bin/deskoar: $(wildcard Sources/*.swift Pages/*.html) Pages Makefile Build/build.py
+bin/deskoar: $(wildcard Sources/*.swift Pages/*.html) Pages Makefile Build/build.py ../dom/page.js
 	python3 Build/build.py
 
 # Offline. Includes the opt-in compatibility profile without changing user config.
@@ -45,3 +45,6 @@ view-test:
 	xcrun swiftc -swift-version 5 -module-cache-path "$${TMPDIR:-/tmp}/deskoar-modules-$$(id -u)" \
 		Sources/DesktopView.swift Sources/DesktopWorkflow.swift Tests/DesktopViewTests.swift -o "$$tmp/view-test"; \
 	"$$tmp/view-test"
+
+dom-test: all
+	python3 -B Tests/dom.py

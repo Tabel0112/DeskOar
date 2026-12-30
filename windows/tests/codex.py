@@ -40,23 +40,23 @@ with tempfile.TemporaryDirectory(prefix="deskoar-codex-") as profile:
                 assert 'result' in msg, msg.get('error',{}).get('message','unknown')
                 return msg['result']
     try:
-        rpc('initialize',{'clientInfo':{'name':'deskoar_test','version':'0.8.0'},'capabilities':{'experimentalApi':True}})
+        rpc('initialize',{'clientInfo':{'name':'deskoar_test','version':'0.9.0'},'capabilities':{'experimentalApi':True}})
         rpc('initialized',{},True)
         tid=rpc('thread/start',{'ephemeral':True,'cwd':str(root)})['thread']['id']
         servers=rpc('mcpServerStatus/list',{'threadId':tid,'serverName':name})['data']
         service=next(s for s in servers if s['name']==name)
         print(service.get('runtimeStatus'),service.get('serverInfo'),len(service['tools']),flush=True)
         assert service['serverInfo']['name']=='deskoar-windows'
-        assert service['serverInfo']['version']=='0.8.0'
-        assert len(service['tools'])==18
-        assert {'desk_search','desk_batch'} <= service['tools'].keys()
+        assert service['serverInfo']['version']=='0.9.0'
+        assert len(service['tools'])==19
+        assert {'desk_search','desk_batch','desk_dom'} <= service['tools'].keys()
         def call(tool,**args):
             reply=rpc('mcpServer/tool/call',{'server':name,'threadId':tid,'tool':tool,'arguments':args})
             assert not reply.get('isError'),tool
             return json.loads(reply['content'][0]['text'])
         status=call('status')
         print('status',status,flush=True)
-        assert status['version']=='0.8.0' and status['profile']=='core'
+        assert status['version']=='0.9.0' and status['profile']=='core'
         if expect_enabled: assert status['localAccess']=='enabled' and not status['paused']
         if fixture:
             app=next(row for row in call("desk_apps")["apps"] if row["active"])

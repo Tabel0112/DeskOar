@@ -24,7 +24,7 @@ namespace DeskOar
             var expected=new List<Node>(s.Protected);
             var masks=new List<Rectangle>();
             var walker=TreeWalker.ControlViewWalker;
-            var metadata=Metadata("read");
+            var metadata=Metadata("mask");
             var pending=new Queue<Element>();
             pending.Enqueue(s.Root);
             var clock=Stopwatch.StartNew();

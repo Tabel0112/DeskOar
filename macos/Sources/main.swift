@@ -34,6 +34,7 @@ Task { @MainActor in
         return result
     }
     await Transport().run(server)
+    await desktop.shutdown()
     NSApplication.shared.terminate(nil)
 }
 app.run()

@@ -20,7 +20,8 @@ namespace DeskOar {
         public static string V60Installed=Path.Combine(Home,"MacDesk-0.6.0.exe");
         public static string V70Installed=Path.Combine(Home,"MacDesk-0.7.0.exe");
         public static string V71Installed=Path.Combine(Home,"DeskOar-0.7.1.exe");
-        public static string Installed=Path.Combine(Home,"DeskOar-0.8.0.exe");
+        public static string V80Installed=Path.Combine(Home,"DeskOar-0.8.0.exe");
+        public static string Installed=Path.Combine(Home,"DeskOar-0.9.0.exe");
         public static string LegacyPermit=Path.Combine(Home,"desktop.permit");
         public static string V13Permit=Path.Combine(Home,"desktop-0.1.3.permit");
         public static string V14Permit=Path.Combine(Home,"desktop-0.1.4.permit");
@@ -33,7 +34,8 @@ namespace DeskOar {
         public static string V60Permit=Path.Combine(Home,"desktop-0.6.0.permit");
         public static string V70Permit=Path.Combine(Home,"desktop-0.7.0.permit");
         public static string V71Permit=Path.Combine(Home,"desktop-0.7.1.permit");
-        public static string Permit=Path.Combine(Home,"desktop-0.8.0.permit");
+        public static string V80Permit=Path.Combine(Home,"desktop-0.8.0.permit");
+        public static string Permit=Path.Combine(Home,"desktop-0.9.0.permit");
         public static string ServiceHome => Home;
         public static string ServicePermit => Permit;
         public static string Config=Path.Combine(Root,"configuration","config.toml");
@@ -61,8 +63,8 @@ namespace DeskOar {
         static void Refused() {
             var before=new System.Collections.Generic.Dictionary<string,string>();
             foreach (string path in new[]{Paths.Config,Paths.LegacyInstalled,Paths.V13Installed,Paths.V14Installed,
-                Paths.V15Installed,Paths.V16Installed,Paths.V17Installed,Paths.V20Installed,Paths.V30Installed,Paths.V31Installed,Paths.V60Installed,Paths.V70Installed,Paths.V71Installed,Paths.LegacyPermit,
-                Paths.V13Permit,Paths.V14Permit,Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit,Paths.V60Permit,Paths.V70Permit,Paths.V71Permit})
+                Paths.V15Installed,Paths.V16Installed,Paths.V17Installed,Paths.V20Installed,Paths.V30Installed,Paths.V31Installed,Paths.V60Installed,Paths.V70Installed,Paths.V71Installed,Paths.V80Installed,Paths.LegacyPermit,
+                Paths.V13Permit,Paths.V14Permit,Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit,Paths.V60Permit,Paths.V70Permit,Paths.V71Permit,Paths.V80Permit})
                 before.Add(path,Contents(path));
             Reject(()=>Installation.Upgrade(b=>{ throw new Exception("unexpected shortcut"); }));
             foreach (var file in before) Check(file.Value==Contents(file.Key));
@@ -73,6 +75,7 @@ namespace DeskOar {
             long size=new FileInfo(previous).Length;
             string previousPath,previousPermit;
             switch (size) {
+                case 178688: previousPath=Paths.V80Installed; previousPermit=Paths.V80Permit; break;
                 case 162816: previousPath=Paths.V71Installed; previousPermit=Paths.V71Permit; break;
                 case 161792: previousPath=Paths.V70Installed; previousPermit=Paths.V70Permit; break;
                 case 153088: previousPath=Paths.V60Installed; previousPermit=Paths.V60Permit; break;
@@ -88,16 +91,16 @@ namespace DeskOar {
             }
             string prefix=LocalGate.PermitPrefix(previousPermit);
             const string oldLabel="开启、暂停或移除 MacDesk", label="开启、暂停或移除 DeskOar";
-            bool macDesk=previousPath!=Paths.V71Installed;
+            bool macDesk=Registration.IsMacDesk(previousPath);
             string description=macDesk ? oldLabel : label;
             // A known binary must still be rejected if placed at another release's path.
             var preserved=new System.Collections.Generic.Dictionary<string,string>();
             foreach (string wrongPath in new[]{Paths.LegacyInstalled,Paths.V13Installed,Paths.V14Installed,
-                Paths.V15Installed,Paths.V16Installed,Paths.V17Installed,Paths.V20Installed,Paths.V30Installed,Paths.V31Installed,Paths.V60Installed,Paths.V70Installed,Paths.V71Installed}) {
+                Paths.V15Installed,Paths.V16Installed,Paths.V17Installed,Paths.V20Installed,Paths.V30Installed,Paths.V31Installed,Paths.V60Installed,Paths.V70Installed,Paths.V71Installed,Paths.V80Installed}) {
                 if (wrongPath==previousPath) continue;
                 byte[] other=File.Exists(wrongPath) ? File.ReadAllBytes(wrongPath) : null;
                 File.Copy(previous,wrongPath,true);
-                File.WriteAllText(Paths.Config,initial+"\r\n"+new Registration(Paths.Config,wrongPath,legacy:wrongPath!=Paths.V71Installed).Block());
+                File.WriteAllText(Paths.Config,initial+"\r\n"+new Registration(Paths.Config,wrongPath,legacy:Registration.IsMacDesk(wrongPath)).Block());
                 Check(!Installation.CanUpgrade && !Installation.ManagedLink(wrongPath,"",Paths.Home,description,wrongPath));
                 Refused();
                 if (other==null) File.Delete(wrongPath);
@@ -210,13 +213,13 @@ namespace DeskOar {
             File.WriteAllText(Paths.LegacyPermit,"enabled:"+Guid.NewGuid().ToString("N"));
             File.WriteAllText(Paths.V13Permit,DateTime.UtcNow.AddMinutes(10).Ticks.ToString());
             File.WriteAllText(Paths.V14Permit,"enabled:"+Guid.NewGuid().ToString("N"));
-            foreach (string path in new[]{Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit,Paths.V60Permit,Paths.V70Permit,Paths.V71Permit})
+            foreach (string path in new[]{Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit,Paths.V60Permit,Paths.V70Permit,Paths.V71Permit,Paths.V80Permit})
                 File.WriteAllText(path,LocalGate.PermitPrefix(path)+"enabled:"+Guid.NewGuid().ToString("N"));
             LocalGate.Set(true);
         }
         static bool OlderPaused() => !File.Exists(Paths.LegacyPermit) && !File.Exists(Paths.V13Permit) &&
             !File.Exists(Paths.V14Permit) && !File.Exists(Paths.V15Permit) && !File.Exists(Paths.V16Permit) &&
-            !File.Exists(Paths.V17Permit) && !File.Exists(Paths.V20Permit) && !File.Exists(Paths.V30Permit) && !File.Exists(Paths.V31Permit) && !File.Exists(Paths.V60Permit) && !File.Exists(Paths.V70Permit) && !File.Exists(Paths.V71Permit);
+            !File.Exists(Paths.V17Permit) && !File.Exists(Paths.V20Permit) && !File.Exists(Paths.V30Permit) && !File.Exists(Paths.V31Permit) && !File.Exists(Paths.V60Permit) && !File.Exists(Paths.V70Permit) && !File.Exists(Paths.V71Permit) && !File.Exists(Paths.V80Permit);
         static bool AllPaused() => OlderPaused() && !File.Exists(Paths.Permit);
         static void CheckPermitIdentity(Func<string,Map> call) {
             string legacy="enabled:"+Guid.NewGuid().ToString("N");
@@ -228,6 +231,7 @@ namespace DeskOar {
             string v31=LocalGate.PermitPrefix(Paths.V31Permit)+legacy;
             string v60=LocalGate.PermitPrefix(Paths.V60Permit)+legacy;
             string v70=LocalGate.PermitPrefix(Paths.V70Permit)+legacy;
+            string v80=LocalGate.PermitPrefix(Paths.V80Permit)+legacy;
             string v71=LocalGate.PermitPrefix(Paths.V71Permit)+legacy;
             Check(v15.StartsWith("v5|",StringComparison.Ordinal));
             Check(v16.StartsWith("v6|",StringComparison.Ordinal));
@@ -237,8 +241,9 @@ namespace DeskOar {
             Check(v31.StartsWith("v31|",StringComparison.Ordinal));
             Check(v60.StartsWith("v60|",StringComparison.Ordinal));
             Check(v70.StartsWith("v70|",StringComparison.Ordinal));
+            Check(v80.StartsWith("v80|",StringComparison.Ordinal));
             Check(v71.StartsWith("v71|",StringComparison.Ordinal));
-            foreach (string path in new[]{Paths.V14Permit,Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit,Paths.V60Permit,Paths.V70Permit,Paths.V71Permit}) {
+            foreach (string path in new[]{Paths.V14Permit,Paths.V15Permit,Paths.V16Permit,Paths.V17Permit,Paths.V20Permit,Paths.V30Permit,Paths.V31Permit,Paths.V60Permit,Paths.V70Permit,Paths.V71Permit,Paths.V80Permit}) {
                 File.WriteAllText(path,path==Paths.V14Permit ? legacy : LocalGate.PermitPrefix(path)+legacy);
                 Check(LocalGate.AnyEnabled(out bool current,out _) && !current);
                 Check((bool)call("status")["localPaused"] && (string)call("status")["localAccess"]=="missing");
@@ -247,12 +252,12 @@ namespace DeskOar {
             }
             LocalGate.Set(true);
             string valid=File.ReadAllText(Paths.Permit);
-            Check(valid.StartsWith("v80|",StringComparison.Ordinal));
+            Check(valid.StartsWith("v90|",StringComparison.Ordinal));
             Check((string)call("status")["localAccess"]=="enabled");
             // Change only the user field. Keep the same version, path and live token.
             string otherUser=valid.Insert(valid.IndexOf('|')+1,"other-");
-            string oldVersion="v71"+valid.Substring(3);
-            foreach (string invalid in new[]{otherUser,oldVersion,v15,v16,v17,v20,v30,v31,v60,v70,v71,legacy,DateTime.UtcNow.AddMinutes(10).Ticks.ToString()}) {
+            string oldVersion="v80"+valid.Substring(3);
+            foreach (string invalid in new[]{otherUser,oldVersion,v15,v16,v17,v20,v30,v31,v60,v70,v71,v80,legacy,DateTime.UtcNow.AddMinutes(10).Ticks.ToString()}) {
                 File.WriteAllText(Paths.Permit,invalid);
                 var status=call("status");
                 Check((bool)status["localPaused"] && (string)status["localAccess"]=="invalid");

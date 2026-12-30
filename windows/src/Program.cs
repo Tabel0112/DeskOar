@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("DeskOar for Windows")]
 [assembly: AssemblyDescription("DeskOar local desktop tools for Windows")]
 [assembly: AssemblyProduct("DeskOar for Windows")]
-[assembly: AssemblyVersion("0.8.0.0")]
-[assembly: AssemblyFileVersion("0.8.0.0")]
+[assembly: AssemblyVersion("0.9.0.0")]
+[assembly: AssemblyFileVersion("0.9.0.0")]
 [assembly: ComVisible(false)]
 
 namespace DeskOar
@@ -20,7 +20,9 @@ namespace DeskOar
         static int Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--mcp") {
-                Protocol.Run(new LocalGate());
+                var gate = new LocalGate();
+                try { Protocol.Run(gate); }
+                finally { gate.Shutdown(); }
                 return 0;
             }
             if (args.Length != 0 || Environment.OSVersion.Platform != PlatformID.Win32NT) return 2;
@@ -83,6 +85,8 @@ namespace DeskOar
         public static readonly string V70Permit = Path.Combine(Home,"desktop-0.7.0.permit");
         public static readonly string V71Installed = Path.Combine(Home,"DeskOar-0.7.1.exe");
         public static readonly string V71Permit = Path.Combine(Home,"desktop-0.7.1.permit");
+        public static readonly string V80Installed = Path.Combine(Home,"DeskOar-0.8.0.exe");
+        public static readonly string V80Permit = Path.Combine(Home,"desktop-0.8.0.permit");
         public static readonly string Installed = Path.Combine(Home,"DeskOar-"+Version+".exe");
         public static readonly string Permit = Path.Combine(Home,"desktop-"+Version+".permit");
         // The managed command is absolute. A client can supply different profile

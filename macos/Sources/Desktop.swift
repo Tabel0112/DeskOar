@@ -57,12 +57,14 @@ import ApplicationServices
         observed("desk_key", "Send one key to the focused window. Optional modifiers are cmd, shift, option, ctrl joined with +. Shortcuts and Return can change or submit data.",
              ["snapshot":token,"key":["type":"string","enum":DesktopInput.keys],
               "modifiers":["type":"string","minLength":1,"maxLength":32]], optional:["modifiers"]),
-        Tool("desk_release", "Forget all general desktop handles in this connection. Does not close apps or tabs.")
+        Tool("desk_release", "Forget desktop handles and close the temporary DOM browser only.")
     ]
 }
 
 @MainActor final class Desktop {
     private var ax = DesktopAX()
+    private let dom = DomSession()
+    func shutdown() async { await dom.close() }
 
     private func describe(_ app: NSRunningApplication) -> Object {
         ["pid":Int(app.processIdentifier), "name":app.localizedName ?? "",
@@ -110,6 +112,9 @@ import ApplicationServices
         let result: Object
         let observedWindow: String
         switch name {
+        case "desk_dom":
+            ax.invalidate()
+            return try await dom.call(args)
         case "desk_apps":
             let apps = NSWorkspace.shared.runningApplications.filter {
                 $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier > 0
@@ -147,6 +152,7 @@ import ApplicationServices
             observedWindow = try ax.windowID(snapshot)
             result = try await DesktopInput.call(name,args, ax:ax, snapshot:snapshot)
         case "desk_release":
+            await shutdown()
             ax = DesktopAX()
             return ["released":true]
         default: throw NativeError("Unknown desktop tool.")

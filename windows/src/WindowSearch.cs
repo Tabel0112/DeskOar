@@ -99,7 +99,7 @@ namespace DeskOar
         static void CheckGroup(Node group, Node field, Node button, CancellationToken cancel,bool enter=false)
         {
             var walker=TreeWalker.ControlViewWalker;
-            var metadata=Metadata();
+            var metadata=Metadata("group");
             var pending=new Queue<Element>();
             pending.Enqueue(group.Element);
             bool foundField=false, foundButton=false;

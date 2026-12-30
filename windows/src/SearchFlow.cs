@@ -106,7 +106,7 @@ namespace DeskOar
             var s=new Snapshot { Window=w, Frame=w.Frame, Title=w.Title, Root=Element.FromHandle(w.Handle) };
             if (!Same(s.Root,before.Root)) throw Changed();
             var walker=TreeWalker.ControlViewWalker;
-            var metadata=Metadata();
+            var metadata=Metadata("read");
             var pending=new Queue<Element>();
             pending.Enqueue(s.Root);
             var labels=new List<string>();
@@ -124,16 +124,17 @@ namespace DeskOar
                     if (info.IsPassword || InputRole(role)) continue;
                     if (role==ControlType.Document) {
                         if (!locating) continue;
-                        var page=Describe(child,s,false);
+                        var page=VisibleInfo(child,s,false);
                         if (!page.Visible) continue;
-                        if (s.Pages.Count!=0 || !page.Enabled || page.Editable || Protocol.SearchOrigin(page.Value)!=expected)
+                        if (s.Pages.Count!=0 || !page.Enabled) return null;
+                        ReadValue(page,identityOnly:true);
+                        if (page.Editable || Protocol.SearchOrigin(page.Value)!=expected)
                             return null;
                         s.Pages.Add(page);
                         continue;
                     }
                     pending.Enqueue(child);
-                    if (locating || info.IsOffscreen || info.BoundingRectangle.IsEmpty ||
-                        !s.Frame.IntersectsWith(info.BoundingRectangle)) continue;
+                    if (locating || info.IsOffscreen || !InFrame(info.BoundingRectangle,s)) continue;
                     string label=(info.Name ?? "").Trim();
                     if (Loading(label)) loading=true;
                     if (role!=ControlType.Hyperlink && role!=ControlType.ListItem && role!=ControlType.DataItem) continue;
@@ -171,8 +172,7 @@ namespace DeskOar
                 string expected=field.Web ? FieldOrigin(field) : null;
                 string query=((string)args["query"]).Trim();
                 var old=new HashSet<string>(before.Layout.Select(n=>(n.Label ?? "").Trim()),StringComparer.OrdinalIgnoreCase);
-                long scanAllowance=0;
-                for (int pass=0; clock.ElapsedMilliseconds+scanAllowance<budget; pass++) {
+                for (int pass=0; clock.ElapsedMilliseconds<budget; pass++) {
                     long started=clock.ElapsedMilliseconds;
                     CheckPermission(cancel);
                     if (!before.Window.Front) { result["resultState"]="unconfirmed"; break; }
@@ -191,13 +191,7 @@ namespace DeskOar
                         result["next"]="Visible matching labels only. Inspect the returned window to verify details. Never repeat automatically.";
                         break;
                     }
-                    // Do not sleep to the deadline or start a scan with only a
-                    // few milliseconds left. Keep the last completed observation.
-                    int delay=Math.Min(400,80+pass*80);
-                    long now=clock.ElapsedMilliseconds;
-                    scanAllowance=Math.Max(65L,now-started);
-                    if (now+delay+scanAllowance>=budget) break;
-                    cancel.WaitHandle.WaitOne(delay);
+                    if (!NextPoll(clock,started,pass,budget,cancel)) break;
                 }
             } catch (Exception) {
                 // The action already ran. A failed read must not imply a safe retry.

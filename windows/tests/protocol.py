@@ -90,7 +90,7 @@ def protocol(c):
     assert c.rpc("ping") == {}
     params = dict(protocolVersion="future", capabilities={}, clientInfo=dict(name="offline", version="1"))
     result = c.rpc("initialize", params)
-    assert result["serverInfo"] == dict(name="deskoar-windows", version="0.8.0")
+    assert result["serverInfo"] == dict(name="deskoar-windows", version="0.9.0")
     assert result["protocolVersion"] == "2025-11-25"
     c.send("notifications/initialized", {})
     c.rpc("initialize", params, -32602)
@@ -98,8 +98,8 @@ def protocol(c):
     c.rpc("tools/call", dict(name="missing"), -32602)
     c.rpc("tools/call", dict(name="status", arguments=None), -32602)
     tools = c.rpc("tools/list")["tools"]
-    expected = {"desk_" + k for k in "apps open_app open_url search windows focus inspect action batch screenshot click_at scroll type key release stop resume".split()}
-    assert len(tools) == 18 and {t["name"] for t in tools} == expected | {"status"}
+    expected = {"desk_" + k for k in "apps open_app open_url search windows focus inspect dom action batch screenshot click_at scroll type key release stop resume".split()}
+    assert len(tools) == 19 and {t["name"] for t in tools} == expected | {"status"}
     for t in tools:
         schema = t["inputSchema"]
         assert schema["additionalProperties"] is False and isinstance(schema["required"], list)
@@ -114,9 +114,10 @@ def protocol(c):
     assert steps["items"]["additionalProperties"] is False
     status = c.call("status")
     local = status.get("localPaused", False)
-    assert status["version"] == "0.8.0" and status["profile"] == "core" and status["paused"] is local
+    assert status["version"] == "0.9.0" and status["profile"] == "core" and status["paused"] is local
     assert c.call("desk_stop")["paused"] and c.call("status")["paused"]
     c.call("desk_apps", "PAUSED")
+    c.call("desk_dom", "PAUSED", op="tabs")
     c.call("desk_search", "PAUSED", window="w", query="星")
     c.call("desk_search", "PAUSED", snapshot="s", field="f", button="b", query="星")
     assert c.call("desk_release")["released"]
@@ -124,6 +125,13 @@ def protocol(c):
     assert resumed["paused"] is local and resumed["localPaused"] is local and c.call("status")["paused"] is local
     press = dict(action="press", label="Search")
     invalid = [
+        ("desk_dom",dict(op="open",url="file:///C:/private")),
+        ("desk_dom",dict(op="open",url="https://user:pass@example.invalid/")),
+        ("desk_dom",dict(op="tabs",tab="t")),
+        ("desk_dom",dict(op="read",tab="t",expectedOrigin="https://example.invalid/private")),
+        ("desk_dom",dict(op="click",tab="t",expectedOrigin="https://example.invalid",id="b")),
+        ("desk_dom",dict(op="fill",tab="t",snapshot="s",id="i",text="x")),
+        ("desk_dom",dict(op="scroll",tab="t",snapshot="s",expectedOrigin="https://example.invalid",pixels=0)),
         ("desk_inspect",dict(window="w",mode="rows",waitMs=-1)),
         ("desk_inspect",dict(window="w",waitFor=" ")),
         ("desk_action",dict(snapshot="s",id="i",action="press",waitFor="x")),
@@ -192,6 +200,8 @@ def protocol(c):
 
 
 def fake(c):
+    dom=dict(op="search",tab="t",expectedOrigin="https://example.invalid",snapshot="s",query="星空",waitMs=0)
+    assert c.call("desk_dom",**dom)["args"]==dom
     for query in ["星空", "Sky & stars # +?%", "🙂" * 256]:
         res = c.call("desk_search", snapshot="s", field="f", button="b", query=query, waitMs=5000)
         assert res["args"] == dict(snapshot="s", field="f", button="b", query=query, waitMs=5000, submit="button")

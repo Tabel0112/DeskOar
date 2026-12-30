@@ -11,13 +11,13 @@ root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('mono',type=Path)
 parser.add_argument('exe',type=Path)
-parser.add_argument('legacy_folder',type=Path,nargs='?',help='Optional folder with all 14 trusted legacy installers')
+parser.add_argument('legacy_folder',type=Path,nargs='?',help='Optional folder with all 15 trusted legacy installers')
 parser.add_argument('--codex',action='store_true',help='Check the new installation with an ephemeral Codex host')
 args=parser.parse_args()
 mono,exe=args.mono.resolve(),args.exe.resolve()
 packages=args.legacy_folder
-version='0.8.0'
-legacy=['0.7.1','0.7.0','0.6.0','0.3.1','0.3.0','0.2.0','0.1.7','0.1.6','0.1.5','0.1.4','0.1.3','0.1.2','0.1.1','0.1.0']
+version='0.9.0'
+legacy=['0.8.0','0.7.1','0.7.0','0.6.0','0.3.1','0.3.0','0.2.0','0.1.7','0.1.6','0.1.5','0.1.4','0.1.3','0.1.2','0.1.1','0.1.0']
 os.environ['PATH']=str(mono.parent)+os.pathsep+os.environ['PATH']
 def check(old,base):
     data=base/'本机'
@@ -47,20 +47,22 @@ def check(old,base):
             assert c.call('desk_resume')['paused']
             c.call('desk_apps','PAUSED')
             c.call('desk_open_url','PAUSED',url='https://example.invalid/')
-            if s['version'] in ('0.2.0','0.3.0','0.3.1','0.6.0','0.7.0','0.7.1',version):
+            if s['version'] in ('0.2.0','0.3.0','0.3.1','0.6.0','0.7.0','0.7.1','0.8.0',version):
                 c.call('desk_search','PAUSED',query='notes',window='w')
                 c.call('desk_search','PAUSED',query='笔记',snapshot='old',field='field',button='button')
-            if s['version']==version:
+            if s['version'] in ('0.8.0',version):
                 c.call('desk_batch','PAUSED',window='w',steps=[dict(action='press',label='ok')])
+            if s['version']==version:
+                c.call('desk_dom','PAUSED',op='tabs')
             return s
         if old:
             home.mkdir(parents=True)
             config.parent.mkdir()
-            product='DeskOar' if old=='0.7.1' else 'MacDesk'
+            product='DeskOar' if old in ('0.7.1','0.8.0') else 'MacDesk'
             prior=home/(product+'-'+old+'.exe' if old>='0.1.3' else 'MacDesk.exe')
             previous=home/('desktop-'+old+'.permit' if old>='0.1.3' else 'desktop.permit')
             shutil.copyfile(packages/(product+'-Windows-'+old+'-Setup.exe'),prior)
-            tag={'0.1.5':'v5','0.1.6':'v6','0.1.7':'v7','0.2.0':'v20','0.3.0':'v30','0.3.1':'v31','0.6.0':'v60','0.7.0':'v70','0.7.1':'v71'}.get(old)
+            tag={'0.1.5':'v5','0.1.6':'v6','0.1.7':'v7','0.2.0':'v20','0.3.0':'v30','0.3.1':'v31','0.6.0':'v60','0.7.0':'v70','0.7.1':'v71','0.8.0':'v80'}.get(old)
             prefix=tag+'|'+pwd.getpwuid(os.getuid()).pw_name+'|'+str(previous)+'|' if tag else ''
             old_permit=prefix+str(621355968000000000+int((time.time()+1800)*10000000))
             previous.write_text(old_permit)
@@ -93,8 +95,8 @@ def check(old,base):
         first=start(current)
         second=start(current,alternate)
         tools=first.rpc('tools/list')['tools']
-        expected={'desk_'+k for k in 'apps batch open_app open_url search windows focus inspect action screenshot click_at scroll type key release stop resume'.split()}
-        assert len(tools)==18 and {tool['name'] for tool in tools}==expected | {'status'}
+        expected={'desk_'+k for k in 'apps batch open_app open_url search windows focus inspect dom action screenshot click_at scroll type key release stop resume'.split()}
+        assert len(tools)==19 and {tool['name'] for tool in tools}==expected | {'status'}
         for s in (first,second): enabled(s)
         assert first.call('desk_stop')['paused']
         first.call('desk_search','PAUSED',query='notes',window='w')
@@ -139,7 +141,7 @@ def check(old,base):
             blocked(retained)
         panel('pause')
         for s in (first,second): blocked(s)
-        print('PASS',old or 'fresh',f'-> {version}, 18 tools, child probe, same + redirected profiles, scoped stop/resume, global pause, timed re-enable')
+        print('PASS',old or 'fresh',f'-> {version}, 19 tools, child probe, same + redirected profiles, scoped stop/resume, global pause, timed re-enable')
 for old in [None]+(legacy if packages else []):
-    with tempfile.TemporaryDirectory(prefix='deskoar80-test-',dir=root/'build') as td:
+    with tempfile.TemporaryDirectory(prefix='deskoar90-test-',dir=root/'build') as td:
         check(old,Path(td)/"测试 Demo's")

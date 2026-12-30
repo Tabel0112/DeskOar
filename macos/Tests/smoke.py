@@ -14,11 +14,11 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "deskoar"
 BINARY = ROOT / "bin" / NAME
-ALL_TOOLS = {"desk_stop", "desk_resume", "desk_batch", "desk_search"} | set("desk_apps desk_open_app desk_open_url desk_windows desk_focus desk_inspect desk_action desk_screenshot desk_click_at desk_scroll desk_type desk_key desk_release status list_windows bind_textedit open_demo open_calculator inspect click type_text scroll drag screenshot web_open web_inspect web_click web_fill web_scroll web_back web_screenshot web_close".split())
+ALL_TOOLS = {"desk_dom", "desk_stop", "desk_resume", "desk_batch", "desk_search"} | set("desk_apps desk_open_app desk_open_url desk_windows desk_focus desk_inspect desk_action desk_screenshot desk_click_at desk_scroll desk_type desk_key desk_release status list_windows bind_textedit open_demo open_calculator inspect click type_text scroll drag screenshot web_open web_inspect web_click web_fill web_scroll web_back web_screenshot web_close".split())
 
 
 CORE = {name for name in ALL_TOOLS if name.startswith("desk_") or name == "status"}
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 
 
 class Rejection(str):

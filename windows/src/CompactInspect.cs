@@ -51,9 +51,9 @@ namespace DeskOar
             var s=new Snapshot { Window=w, TabsOnly=tabs, Frame=w.Frame, Title=w.Title, Root=Element.FromHandle(w.Handle) };
             var walker=TreeWalker.ControlViewWalker;
             var metadata=Metadata(mode);
-            var native=new Queue<Node>();
-            var pages=new Queue<Node>();
-            native.Enqueue(new Node { Element=s.Root });
+            var native=new Queue<Element>();
+            var pages=new Queue<Element>();
+            native.Enqueue(s.Root);
             var controls=new List<Map>();
             var text=new List<string>();
             var seen=new HashSet<string>(StringComparer.Ordinal);
@@ -62,17 +62,19 @@ namespace DeskOar
             while (!stop && (pages.Count!=0 || native.Count!=0)) {
                 cancel.ThrowIfCancellationRequested();
                 if (visited>=1500 || s.Age.ElapsedMilliseconds>=5000) { partial=true; break; }
-                var parent=pages.Count!=0 ? pages.Dequeue() : native.Dequeue();
+                bool web=pages.Count!=0;
+                var queue=web ? pages : native;
                 try {
-                    for (var child=walker.GetFirstChild(parent.Element,metadata); child!=null;
+                    for (var child=walker.GetFirstChild(queue.Dequeue(),metadata); child!=null;
                          child=walker.GetNextSibling(child,metadata)) {
                         cancel.ThrowIfCancellationRequested();
                         if (visited>=1500 || s.Age.ElapsedMilliseconds>=5000) { partial=stop=true; break; }
                         visited++;
-                        var n=tabs ? TabInfo(child,s) : VisibleInfo(child,s,parent.Web);
-                        if (n.Secure || InputRole(n.Role)) continue;
-                        if (n.Role==ControlType.Document) {
-                            if (!n.Visible || !n.Enabled || parent.Web) continue;
+                        var info=child.Cached;
+                        if (info.IsPassword || InputRole(info.ControlType)) continue;
+                        if (info.ControlType==ControlType.Document) {
+                            if (web || info.IsOffscreen || !info.IsEnabled || !InFrame(info.BoundingRectangle,s)) continue;
+                            var n=VisibleInfo(child,s,false);
                             // Record identity even for tabs so navigation invalidates a stale ID.
                             ReadValue(n,identityOnly:true);
                             if (n.Editable) continue;
@@ -83,11 +85,12 @@ namespace DeskOar
                                 clipped=false;
                             }
                             s.Pages.Add(n);
-                            if (!tabs) pages.Enqueue(n);
+                            if (!tabs) pages.Enqueue(child);
                             continue;
                         }
                         if (tabs) {
-                            if (n.Role!=ControlType.TabItem) { native.Enqueue(n); continue; }
+                            if (info.ControlType!=ControlType.TabItem) { native.Enqueue(child); continue; }
+                            var n=TabInfo(child,s);
                             if (!n.Visible) continue;
                             if (controls.Count>=limit) { partial=stop=true; break; }
                             string label=PublicText(n.Label);
@@ -100,19 +103,21 @@ namespace DeskOar
                             controls.Add(row);
                             continue;
                         }
-                        (n.Web ? pages : native).Enqueue(n);
-                        if (!n.Visible || (!n.Web && s.Pages.Count>0)) continue;
-                        string value=PublicText(n.Label.Trim());
+                        // A hidden wrapper can have visible children. Keep traversing,
+                        // but allocate row data only for labels we will actually use.
+                        queue.Enqueue(child);
+                        if ((!web && s.Pages.Count>0) || info.IsOffscreen || !InFrame(info.BoundingRectangle,s)) continue;
+                        string value=PublicText((info.Name ?? "").Trim());
                         string line=Clip(value,512);
                         if (line.Length==0 || (!rows && !seen.Add(line))) continue;
                         if (!rows && text.Count>=limit) {
                             // Keep looking past the first toolbar for a document.
-                            if (n.Web || visited>=360) { partial=stop=true; break; }
+                            if (web || visited>=360) { partial=stop=true; break; }
                             clipped=true;
                             continue;
                         }
                         clipped |= value.Length>512;
-                        if (rows) { n.Label=line; cells.Add(n); }
+                        if (rows) cells.Add(new Node { Label=line,Frame=info.BoundingRectangle });
                         else text.Add(line);
                     }
                 } catch (ElementNotAvailableException) { partial=true; }

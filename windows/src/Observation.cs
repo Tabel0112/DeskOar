@@ -20,6 +20,21 @@ namespace DeskOar
                 (!row.ContainsKey("secure") || !(bool)row["secure"]) && Contains((string)row["label"]));
         }
 
+        // Space polls from start to start. Preserve the last complete view
+        // when another traversal of the same cost would exceed the budget.
+        static bool NextPoll(Stopwatch clock,long started,int pass,int budget,CancellationToken cancel)
+        {
+            long now=clock.ElapsedMilliseconds;
+            long cost=now-started;
+            long interval=Math.Min(400,80+80*pass);
+            int delay=(int)Math.Max(0,interval-cost);
+            long allowance=Math.Max(65,cost);
+            if (now+delay+allowance>=budget) return false;
+            if (delay>0) cancel.WaitHandle.WaitOne(delay);
+            cancel.ThrowIfCancellationRequested();
+            return clock.ElapsedMilliseconds+allowance<budget;
+        }
+
         // Retry reads only. waitMs bounds polling, not an individual synchronous UIA request.
         Map Observe(Window w,Map request,CancellationToken cancel,Action<Snapshot> check=null)
         {
@@ -27,7 +42,8 @@ namespace DeskOar
             string needle=request.TryGetValue("waitFor",out object value) ? (string)value : null;
             int budget=request.TryGetValue("waitMs",out value) ? (int)value : needle!=null ? 1400 : 0;
             if (needle==null && budget>0) cancel.WaitHandle.WaitOne(budget);
-            while (true) {
+            for (int pass=0; ; pass++) {
+                long started=clock.ElapsedMilliseconds;
                 CheckPermission(cancel);
                 latest=null;
                 var view=Inspect(w,request,cancel,out var observed);
@@ -37,9 +53,7 @@ namespace DeskOar
                 if (needle==null) return view;
                 bool matched=Matches(view,needle);
                 view["matched"]=matched;
-                int remaining=budget-(int)clock.ElapsedMilliseconds;
-                if (matched || remaining<=0) return view;
-                cancel.WaitHandle.WaitOne(Math.Min(100,remaining));
+                if (matched || !NextPoll(clock,started,pass,budget,cancel)) return view;
             }
         }
 

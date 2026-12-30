@@ -34,7 +34,8 @@ class Rect {
     public bool IsEmpty=>false;
     public double Left=>X;
     public double Top=>Y;
-    public bool IntersectsWith(Rect r)=>true;
+    public bool IntersectsWith(Rect r)=>X<=r.X+r.Width && Y<=r.Y+r.Height &&
+        r.X<=X+Width && r.Y<=Y+Height;
 }
 class ControlType {
     public string ProgrammaticName;
@@ -151,6 +152,10 @@ class TreeWalker {
     public static TreeWalker ControlViewWalker=new TreeWalker(),RawViewWalker=new TreeWalker();
     public Element GetFirstChild(Element e,int m){
         Fixture.steps++;
+        if(e==Element.root && Fixture.mode=="slowRead"){
+            Fixture.slowScans++;
+            Thread.Sleep(160);
+        }
         if(e==Element.root && Fixture.mode=="replaced" && Fixture.doc.IsOffscreen) {
             if(++Fixture.emptyPasses==2) {
                 Fixture.doc=e.Add(ControlType.Document,"Results","https://example.invalid/results");
@@ -163,10 +168,11 @@ class TreeWalker {
     public Element GetNextSibling(Element e,int m){
         Fixture.steps++;return e.next;
     }
+    public Element GetParent(Element e,int metadata){Fixture.cachedParents++;return GetParent(e);}
     public Element GetParent(Element e){Fixture.parents++;return e.parent;}
 }
 class Fixture:IDesktop {
-    public static int steps,parents,writes,invokes,enters,fallbacks,emptyPasses,selections,valueRequests;
+    public static int steps,parents,cachedParents,slowScans,writes,invokes,enters,fallbacks,emptyPasses,selections,valueRequests;
     public static string mode;
     public static int titleReads;
     public static bool front=true;
@@ -187,10 +193,11 @@ class Fixture:IDesktop {
     public Map Call(string name,Map args,CancellationToken cancel) {
         var result=desktop.Call(name,args,cancel);
         if(name=="status") {
-            result["steps"]=steps; result["parents"]=parents; result["writes"]=writes;
+            result["slowScans"]=slowScans; result["cachedParents"]=cachedParents; result["steps"]=steps; result["parents"]=parents; result["writes"]=writes;
             result["enters"]=enters; result["invokes"]=invokes; result["fallbacks"]=fallbacks;
             result["selections"]=selections; result["valueRequests"]=valueRequests;
         }
+        if(name=="desk_inspect" && mode=="protectedParent") group.IsPassword=true;
         if(name=="desk_inspect" && mode=="beforeCapture") field.IsPassword=true;
         if(name=="desk_inspect" && mode=="changed") field.value.Value="user draft";
         if(name=="desk_inspect" && mode=="tabSelected") tab.selected=true;
@@ -221,6 +228,13 @@ class Fixture:IDesktop {
             var secure=doc.Add(ControlType.Pane,"secret pane");
             secure.IsPassword=true;
             secure.Add(ControlType.Text,"secret protected");
+        }
+        if(mode=="outside"){
+            var wrapper=doc.Add(ControlType.Pane,"secret");
+            wrapper.BoundingRectangle.X=1800;
+            wrapper.Add(ControlType.Text,"Visible child");
+            doc.Add(ControlType.Text,"secret").BoundingRectangle.Width=0;
+            return;
         }
         if(mode=="wideRow"){
             for(int i=0;i<4;i++) doc.Add(ControlType.Text,new string('a',500));
@@ -355,14 +369,14 @@ def compile_fixture(directory):
     src = ROOT / "src"
     native = (src / "WindowsDesktop.cs").read_text(encoding="utf-8")
     # Keep the real snapshot lifecycle, dispatch, validation and inspection.
-    section = native[native.index("        sealed class Node"):native.index("        static string Executable(")]
-    launch = native[native.index("        static string Executable("):native.index("        Map Launch(")]
+    section = native[native.index("        sealed class Node"):native.index("        internal static string Executable(")]
+    launch = native[native.index("        internal static string Executable("):native.index("        Map Launch(")]
     section += launch.replace("Environment.GetFolderPath(", "Folder(").replace("File.Exists(", "Exists(")
     section += native[native.index("        static bool InWindow("):native.rindex("    }")]
 
     fixture = directory / "Fixture.cs"
     fixture.write_text(SHIM + section + "}}", encoding="utf-8")
-    sources = [fixture, src / "Protocol.cs", src / "SearchPolicy.cs", src / "Binding.cs"]
+    sources = [fixture, ROOT / "tests" / "DomStub.cs", src / "Protocol.cs", src / "SearchPolicy.cs", src / "Binding.cs"]
     for name in ["WindowSearch.cs", "SearchFlow.cs", "CompactInspect.cs", "Observation.cs", "CaptureMask.cs"]:
         code = (src / name).read_text(encoding="utf-8")
         code = code.replace("using System.Windows.Automation;", "").replace("using System.Windows;", "")
@@ -413,6 +427,19 @@ def submit(c, view=None, error=None, wait=0, origin=ORIGIN, **extra):
     return c.call("desk_search", error, query=QUERY, waitMs=wait, **target, **extra)
 
 def check_compact(command):
+    with session(command, "outside") as c:
+        for mode in ("read","rows"):
+            d=c.call("desk_inspect",window="w",mode=mode)
+            assert d.get("text", d.get("rows"))==["Visible child"] and not d["truncated"], d
+    with session(command, "protectedParent") as c:
+        d=inspect(c, "full")
+        c.call("desk_action","TARGET_CHANGED",snapshot=d["snapshot"],id=d["searchPairs"][0]["button"],action="press")
+        assert c.call("status")["cachedParents"]>0
+        counts(c,0,0)
+    with session(command, "slowRead") as c:
+        d=c.call("desk_inspect",window="w",mode="read",waitFor="absent",waitMs=250)
+        assert not d["matched"] and c.call("status")["slowScans"]==1
+    print("PASS off-window parent, protected ancestor, no rescan beyond remaining budget")
     with session(command, "transition") as c:
         d=c.call("desk_inspect",window="w",mode="read")
         assert d["retried"] and d["title"]=="New tab" and "snapshot" not in d
