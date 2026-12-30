@@ -29,7 +29,7 @@ async function deskOar(args) {
     delete session.last;
     const href = location.href;
     const clean = value => String(value || '').replace(/[\p{Cc}\p{Cf}]/gu,' ')
-      .replace(/(?:[a-z]+:\/\/|www\.)\S+|\S*\?\S+/gi,'[url]').replace(/\s+/gu,' ').trim()
+      .replace(/(?:[a-z]+:\/\/|www\.)\S+|\S*\?\S+|\S*(?:\.|:|localhost)\S*#\S+/gi,'[url]').replace(/\s+/gu,' ').trim()
       .slice(0,256).replace(/[\ud800-\udbff]$/,'');
     const blocked = 'script,style,template,iframe,object,embed,canvas,video,svg,dialog:not([open]),'+
       '[hidden],[inert],[aria-hidden="true" i],[contenteditable],[data-private],[data-sensitive],'+
@@ -167,18 +167,19 @@ async function deskOar(args) {
           }
         }
       }
-      if (document.body) walk(document.body,view,0);
+      if (exposed(document.body)) walk(document.body,view,0);
       return {items,nodes,truncated,visited};
     }
     function verify(e) {
       current();
-      if (!e?.isConnected || e.ownerDocument!==document || e.closest(blocked) || sensitive(e) || inert(e) ||
+      if (!e?.isConnected || e.ownerDocument!==document || !exposed(e) || sensitive(e) || inert(e) ||
           href!==location.href || !e.checkVisibility({opacityProperty:true,visibilityProperty:true})) changed();
       const r=e.getBoundingClientRect();
       const x=(Math.max(0,r.left)+Math.min(innerWidth,r.right))/2;
       const y=(Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2;
       if (!e.contains(document.elementFromPoint(x,y))) changed();
     }
+    const searchField=e=>e.matches('input') && (e.type==='search' || /^(search( box| field| keywords| term| query)?|find|搜索(框|关键词|内容)?|查找|请输入关键词)$/i.test(label(e)));
     if (op!=='read') {
       if (!before || before.key!==snapshot || before.expires<performance.now() || before.href!==href ||
           before.root!==document.documentElement)
@@ -187,7 +188,7 @@ async function deskOar(args) {
       let key=id;
       if (op==='search' && !key) {
         const candidates=Array.from(before.nodes).filter(([,n])=>n.acts.includes('fill') &&
-          (n.e.type==='search' || /^(search( box| field| keywords| term| query)?|find|搜索(框|关键词|内容)?|查找|请输入关键词)$/i.test(label(n.e))));
+          searchField(n.e));
         if (candidates.length!==1 || before.truncated) unavailable();
         key=candidates[0][0];
       }
@@ -237,7 +238,9 @@ async function deskOar(args) {
           const buttons=controls.filter(b=>b.matches('button,input[type=submit],input[type=button]'));
           const options=buttons.filter(b=>/^(search|find|submit search|搜索|查找|搜索一下|搜一下|开始搜索)$/i.test(label(b)));
           const b=options[0];
-          if (options.length>1 || (!b && submit==='button') || (submit==='enter' && buttons.length!==options.length) ||
+          if ((!b && (!searchField(e) || controls.some(n=>n!==e &&
+                n.matches('input:not([type=hidden]),textarea,select,button')))) ||
+              options.length>1 || (!b && submit==='button') || (submit==='enter' && buttons.length!==options.length) ||
               controls.some(n=>n!==e && (isField(n)||n.matches('input[type=password]')))) unavailable();
           if (b) {
             const seen=Array.from(before.nodes.values()).find(n=>n.e===b);

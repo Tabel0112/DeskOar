@@ -14,7 +14,7 @@ DEMO = """<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="googl
 <select aria-label="Filter" onchange="other.textContent='filter '+this.value">
 <option>Any</option><option>Small</option></select></div><p id="other">Idle</p>
 <input type=password value="never-disclose"><textarea hidden>never-disclose</textarea>
-<div data-private>never-disclose</div><div contenteditable>never-disclose</div>
+<div data-private>never-disclose</div><span>shop.invalid/order#never-disclose</span><div contenteditable>never-disclose</div>
 <img alt="Image sample" width="140" height="35">
 <table><tr><td>Pack</td><td>12</td></tr><tr><td>Pack</td><td>12</td></tr></table>
 <button onclick="this.replaceWith(this.cloneNode(true));other.textContent='changed'">Replace</button>
@@ -25,6 +25,7 @@ DEMO = """<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="googl
 <div data-private><label for="draft">never-disclose</label></div>
 <div style="display:none"><label for="indirect">never-disclose</label></div>
 <input id="indirect" placeholder="Indirect">
+<input aria-label="Mask" onfocus="this.style.webkitTextSecurity='disc'" oninput="other.textContent='wrong dispatch'">
 <select aria-label="Private choices"><option hidden selected data-private>never-disclose</option>
 <option>Long label with a lot of words in this particular choice and emoji 💡</option></select>
 <h3><button onclick="other.textContent='expanded'">Expand</button></h3>
@@ -34,6 +35,10 @@ DEMO = """<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="googl
 <input aria-label="Changing" oninput="this.nextElementSibling.formAction='/save'"><button>Search</button></form>
 <div role="search"><input aria-label="Standalone"><button onclick="other.textContent='group result'">Find</button></div>
 <button onclick="setTimeout(()=>document.querySelector('option:nth-child(2)').value='changed',100)">Remap option</button>
+<form method="post" action="/save" onsubmit="event.preventDefault();other.textContent='wrong dispatch'">
+<textarea aria-label="Notes" rows="1"></textarea></form>
+<form onsubmit="event.preventDefault();other.textContent='implicit result'">
+<input aria-label="Find field" type="search"></form>
 <div style="margin-top:1500px">End marker</div><script>let count=0</script>"""
 
 
@@ -99,9 +104,18 @@ def exercise(c, origin, reject, browser='chrome', sample=True):
     assert sum(row['kind']=='row' and row['text']=='Pack 12' for row in page['items'])==2,page
     assert any(row['kind']=='image' and row['text']=='Image sample' for row in page['items'])
     assert 'never-disclose' not in str(do('tabs'))
+    reject('TARGET_CHANGED',op='fill',tab=second,expectedOrigin=origin,
+           snapshot=page['snapshot'],id=pick(page,'Mask'),text='stop before input')
+    page=read(second,'DOM controls')
+    assert 'wrong dispatch' not in str(page)
     page=act(page,'click','expanded','Expand')
     page=act(page,'select',label='Private choices',
              text='Long label with a lot of words in this particular choice and emoji 💡')
+    reject('ACTION_UNAVAILABLE',op='search',tab=second,expectedOrigin=origin,
+           snapshot=page['snapshot'],id=pick(page,'Notes'),query='not a search',submit='enter')
+    page=read(second,'DOM controls')
+    assert 'wrong dispatch' not in str(page)
+    page=act(page,'search','implicit result','Find field',query='ok',submit='enter')
     page=act(page,'search','group result','Standalone',query='light')
     reject('TARGET_CHANGED',op='search',tab=second,expectedOrigin=origin,
            snapshot=page['snapshot'],id=pick(page,'Changing'),query='changed')
@@ -109,8 +123,8 @@ def exercise(c, origin, reject, browser='chrome', sample=True):
     assert 'wrong dispatch' not in str(page)
     page=act(page,'fill','typed 中文','Draft',text='中文')
     page=act(page,'select','filter Small','Filter',text='Small')
-    page=act(page,'search','typing 星',query='星',submit='live')
-    page=act(page,'search','submitted 1 星空',query='星空',submit='enter',expectedPrevious='星')
+    page=act(page,'search','typing 星','Search box',query='星',submit='live')
+    page=act(page,'search','submitted 1 星空','Search box',query='星空',submit='enter',expectedPrevious='星')
     page=act(page,'click',label='Once',waitFor='never matches',waitMs=100)
     assert not page['matched'] and 'single 2' in str(page),page
     page=act(page,'click',label='Delay')

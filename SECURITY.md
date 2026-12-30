@@ -14,6 +14,12 @@ DeskOar skips detected protected values and masks detected password fields where
 - The Windows installer edits the managed DeskOar section in `CODEX_HOME/config.toml` (default `~/.codex/config.toml`). It uses `%LOCALAPPDATA%\Programs\MacDesk` for compatibility with earlier releases. Upgrading replaces the recognized managed `macdesk` entry with `deskoar`. Permission files coordinate connections for the current user. Other processes running as that user are outside the trust boundary.
 - The optional macOS fixture profile adds demo controls. It retains general desktop tools and is unsuitable for untrusted clients.
 
+## Temporary browser
+
+`desk_dom` starts a separate Chrome or Edge profile and communicates through inherited local pipes. It exposes a fixed set of operations. The HTTP(S) origin check applies to the selected page. Links, redirects and site scripts can lead elsewhere. Only open sites you are authorized to access. A click can open another tab or start a download. Browser downloads and external side effects may survive cleanup.
+
+Page text, titles, URLs and labels can contain secrets even when form values are omitted. Hidden and protected elements are filtered on a best-effort basis. Do not use the temporary profile for sensitive data. Keep credentials and secret query strings out of requests. Closing, releasing or ending the connection attempts to remove the temporary profile. A forced exit or locked files can leave data on disk. Use `close` before leaving a shared machine. On macOS, quitting the client also stops the temporary browser connection. Revoking Accessibility alone does not disable this separate browser channel.
+
 ## Stop control
 
 | Scope | Action |

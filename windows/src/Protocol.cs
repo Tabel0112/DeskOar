@@ -122,7 +122,7 @@ namespace DeskOar
         {
             var keys = "abcdefghijklmnopqrstuvwxyz0123456789".Select(c => c.ToString()).Concat(
                 "return enter tab space escape delete backspace left right up down home end pageup pagedown".Split(' '));
-            yield return new Tool("desk_dom", "Use a temporary Chrome or Edge window, separate from existing logins. open(url,browser?) returns tab. tabs lists pages, switch(tab) activates one. read(tab,expectedOrigin) returns items and snapshot. Always include tab, expectedOrigin and latest snapshot for search(query,submit?,id?), click(id), fill(id,text), select(id,text), scroll(pixels,id?), back or forward. Only override known text with expectedPrevious. waitFor watches returned items without repeating the action. On navigation or uncertainty read again. close ends the entire temporary session.", false,
+            yield return new Tool("desk_dom", "Use a temporary Chrome or Edge window, separate from existing logins. open(url,browser?) returns tab. tabs lists pages, switch(tab) activates one. read(tab,expectedOrigin) returns items and snapshot. Always include tab, expectedOrigin and latest snapshot for search(query,submit?,id?), click(id), fill(id,text), select(id,text), scroll(pixels,id?), back or forward. Only override known text with expectedPrevious. waitFor watches returned items without repeating the action. Links return linkDispatched immediately. After links, navigation or uncertainty use tabs and read again. close ends the entire temporary session.", false,
                 new Map {
                     ["op"]=Choice("open","tabs","switch","close","read","search","click","fill","select","scroll","back","forward"),
                     ["url"]=Text(1,8192),

@@ -114,7 +114,7 @@ private let editor: Object = ["type": "string", "enum": ["demo", "textedit"], "d
 private let webID: Object = ["type": "string", "minLength": 1, "maxLength": 160]
 let deskOarVersion = "0.9.0"
 @MainActor private let coreTools = DesktopTools.tools + [
-    Tool("desk_dom", "Use a temporary Chrome or Edge window, separate from existing logins. open(url,browser?) returns tab. tabs lists pages, switch(tab) activates one. read(tab,expectedOrigin) returns items and snapshot. Always include tab, expectedOrigin and latest snapshot for search(query,submit?,id?), click(id), fill(id,text), select(id,text), scroll(pixels,id?), back or forward. Only override known text with expectedPrevious. waitFor watches returned items without repeating the action. On navigation or uncertainty read again. close ends the entire temporary session.", [
+    Tool("desk_dom", "Use a temporary Chrome or Edge window, separate from existing logins. open(url,browser?) returns tab. tabs lists pages, switch(tab) activates one. read(tab,expectedOrigin) returns items and snapshot. Always include tab, expectedOrigin and latest snapshot for search(query,submit?,id?), click(id), fill(id,text), select(id,text), scroll(pixels,id?), back or forward. Only override known text with expectedPrevious. waitFor watches returned items without repeating the action. Links return linkDispatched immediately. After links, navigation or uncertainty use tabs and read again. close ends the entire temporary session.", [
         "op":["type":"string","enum":["open", "tabs", "switch", "close", "read", "search", "click", "fill", "select", "scroll", "back", "forward"]],
         "url":["type":"string","minLength":1,"maxLength":8192],
         "browser":["type":"string","enum":["chrome", "edge"]],

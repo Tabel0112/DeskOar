@@ -18,9 +18,15 @@ DeskOar (formerly MacDesk) lets an AI client like Codex work with apps already o
 | | Windows | macOS |
 |---|---|---|
 | Get started | [Setup and control panel](https://github.com/Tabel0112/DeskOar/releases/latest) | [Build from source](#macos) |
-| Desktop tools | 18, including search and batch | 18, including search and batch |
+| Tools | 18 desktop tools + `desk_dom` | 18 desktop tools + `desk_dom` |
 | Local access | English and Chinese panel, optional two-hour access | System Settings → Privacy & Security |
 | Pause | **Pause now** in the panel | `desk_stop` for one connection, revoke Accessibility for a longer stop |
+
+## Two ways to browse
+
+**Start a new web task.** “Use DeskOar’s temporary Edge window to open https://example.org. Read the heading, then close the temporary session.” DeskOar can read the document structure (DOM) in a separate Chrome or Edge profile. It can search, fill fields, select options, follow links, scroll and switch tabs. Install one supported browser. No extension, Node.js or debugging port is required. The first request launches a browser. Reuse that window across steps.
+
+**Work in a window you already have open.** Ask for the desktop tools by name if your task needs an existing login, a native app or a screenshot. The temporary profile starts without your usual cookies. Closing it removes the session, including other temporary tabs and unsaved work. See [examples and limits](docs/tools.md#temporary-browser).
 
 ## What to ask
 
@@ -36,9 +42,9 @@ For a table or a list of products, ask for `rows` to preserve repeated labels an
 
 ## Windows
 
-1. On Windows 10 or 11 with .NET Framework 4.8, download **DeskOar-Windows-0.8.0-Setup.exe** from [Releases](https://github.com/Tabel0112/DeskOar/releases/tag/v0.8.0). This build is unsigned. Compare `Get-FileHash .\DeskOar-Windows-0.8.0-Setup.exe` with the published SHA-256 before running it.
+1. On Windows 10 or 11 with .NET Framework 4.8, download **DeskOar-Windows-0.9.0-Setup.exe** from [Releases](https://github.com/Tabel0112/DeskOar/releases/tag/v0.9.0). This build is unsigned. Compare `Get-FileHash .\DeskOar-Windows-0.9.0-Setup.exe` with the published SHA-256 before running it.
 2. Open the installer as your usual Windows user. For a short session, check **Limit access to 2 hours**, then choose **Install and enable**. The panel adds a managed entry to your Codex configuration. Run **Self-test** and keep the test window in focus.
-3. Restart your client, start a new chat and ask it to check DeskOar’s `status`. Confirm version **0.8.0** and `paused: false`.
+3. Restart your client, start a new chat and ask it to check DeskOar’s `status`. Confirm version **0.9.0** and `paused: false`.
 
 Windows can start Chrome, Edge, WeChat, Notepad, Calculator, Paint and Explorer from supported locations. Other apps can be selected once open. If the taskbar flashes, select the intended window with Alt+Tab. If several windows match, choose by title before continuing.
 
@@ -48,7 +54,7 @@ Closing the panel leaves access unchanged. Choose **Pause now** when finished. F
 
 ## macOS
 
-Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.8.0.zip), move the extracted folder to a location you intend to keep. In that folder run
+Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.9.0.zip), move the extracted folder to a location you intend to keep. In that folder run
 
 ```sh
 cd macos

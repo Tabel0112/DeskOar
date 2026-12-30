@@ -4,14 +4,50 @@ Ask the client to call `status` first. Read the tool schema from the running ser
 
 | Stage | Tools | Check |
 |---|---|---|
+| Start a fresh web task | `desk_dom` | Select Chrome or Edge and use the separate profile. |
 | Choose an app | `desk_apps`, `desk_open_app`, `desk_open_url` | Confirm the app and PID. Windows launch names are limited to Notepad, Calculator, Paint, Explorer, Edge, Chrome and WeChat (standard Tencent WeChat or Weixin folders). macOS uses bundle IDs. Other running apps can be discovered. |
 | Choose a window | `desk_windows`, `desk_focus` | Match the intended title and window. Relisting can invalidate previous IDs. |
 | Read it | `desk_inspect`, `desk_screenshot` | Prefer the control list. For a screenshot, check the image scale and window bounds. |
 | Use a control | `desk_action`, `desk_type`, `desk_key` | Only use listed actions. Whole-field replacement can remove existing text. Check focus before typing. |
 | Use a point | `desk_click_at`, `desk_scroll` | Use coordinates relative to the inspected window. A changed layout requires a new inspection. |
-| End or pause | `desk_release`, `desk_stop`, `desk_resume` | Release forgets handles. Stop pauses this connection. Resume cannot grant local permissions. |
+| End or pause | `desk_release`, `desk_stop`, `desk_resume` | Release forgets handles. Stop pauses this connection. Both end its temporary browser session. Resume cannot grant local permissions. |
 
 A snapshot identifies one inspection and expires after 120 seconds at most. Take a fresh one after each write. A new inspection invalidates the previous snapshot, including a read-only inspection. Use the latest window ID. Windows can include one in `desk_apps` for the active window or a single unambiguous background window. For multiple candidates, use `desk_windows` with the process ID. On macOS, always list the app’s windows.
+
+## Temporary browser
+
+Call `desk_dom` with one JSON object at a time. These examples show the arguments for a hypothetical catalog. Replace the URL and all placeholder values with the authorized site and the latest returned identifiers.
+
+```json
+{"op":"open","url":"https://example.org/catalog","browser":"edge"}
+```
+
+```json
+{"op":"read","tab":"TAB","expectedOrigin":"https://example.org","waitFor":"Search"}
+```
+
+```json
+{"op":"search","tab":"TAB","expectedOrigin":"https://example.org","snapshot":"FROM_READ","query":"bike light","waitFor":"USB","waitMs":3000}
+```
+
+```json
+{"op":"click","tab":"TAB","expectedOrigin":"https://example.org","snapshot":"FROM_SEARCH","id":"USB_ID","waitFor":"Details"}
+```
+
+| Operation | How to use the result |
+|---|---|
+| `open` | Supply a complete HTTP(S) URL without credentials. Chrome is the initial default. Further opens create tabs in the same browser. Close the session before changing browsers. |
+| `tabs`, `switch` | List temporary tabs, then switch by `tab`. Check the origin after redirects. Read again after switching. |
+| `read` | Supply `tab` and `expectedOrigin` (scheme, host and non-default port). Check the visible `items`, their `actions` and `truncated`. The default item limit is 100, adjustable from 1 to 250. |
+| `search` | Use a unique search field or specify its `id`. Default `button` requires a recognized search button in a form or search region. Use `live` for input only. `enter` activates a recognized button or requests submission on a simple single-field search form. It sends no physical keystroke. |
+| `fill`, `select` | Give an `id` and `text`. Replacing existing input requires the known `expectedPrevious` value for fill and search. For a single-choice select, use an exact, unique listed option label. Up to 20 options are inspected. |
+| `click`, `scroll` | Click a listed control by `id`. Scroll by signed vertical `pixels` up to 5,000 in either direction, optionally specifying a scrollable pane ID. |
+| `back`, `forward` | Move through HTTP(S) history. Confirm the destination with `tabs` and `read`. |
+| `close` | End the entire temporary session. Save any work first. |
+
+Search, fill, select, click, scroll and history changes require the tab, expected origin and latest snapshot. IDs are local to that snapshot, which expires after two minutes and is consumed on use. A read or document change can invalidate it. For in-page updates, `waitFor` checks visible text, ignoring case, for up to `waitMs` (0–5,000). Only reads repeat. Check `matched` and verify the intended result. A dispatched link returns `linkDispatched` immediately even with a wait condition. List tabs to find the destination and read it separately. If a navigation interrupted the reply, inspect before acting. Never repeat an uncertain submission automatically.
+
+Only visible main-document content is scanned. Frames, shadow trees, browser dialogs, canvas pixels and trusted hardware events need other approaches. Use the desktop tools for existing profiles or visual inspection. Stop for login and human verification. Pages may react to synthetic events differently, intercept submissions or change asynchronously. A successful dispatch alone cannot prove that a task succeeded.
 
 ## Choosing an inspection
 
