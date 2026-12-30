@@ -10,7 +10,7 @@ def run(client):
     draft = call("bind_textedit")
     assert draft["text"] == ""
     print("Bound blank TextEdit document")
-    sample = "\n".join(f"{i:03}   MacDesk · 滚动测试" for i in range(1, 151))
+    sample = "\n".join(f"{i:03}   DeskOar · 滚动测试" for i in range(1, 151))
     call("type_text", target="textedit", text=sample)
     try:
         state = call("inspect", target="textedit")
@@ -31,7 +31,7 @@ def run(client):
             call("type_text", target="textedit", text="")
             assert call("inspect", target="textedit")["text"] == ""
             print("Restored initial empty draft")
-    print("PASS Codex → macdesk → TextEdit")
+    print("PASS Codex → deskoar → TextEdit")
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 using System.Linq;
 using System.Security.Cryptography;
 
-namespace MacDesk
+namespace DeskOar
 {
     internal static class Installation
     {
@@ -18,6 +18,7 @@ namespace MacDesk
         static bool NormalFile(string path) => File.Exists(path) && !Linked(Paths.Home) && !Linked(path);
         // 0.1.0–0.1.2 shared a path. Match each release only at its own install path.
         static readonly (string Path,long Size,string Hash)[] PreviousReleases = {
+            (Paths.V70Installed,161792,"982962b8284ac3eff25514867b86b8d544fbacf234bc373595760f6048fc0c8c"),
             (Paths.V60Installed,153088,"cb37b85752ed858feee771830db48c69e022006bdab806762d79e5fe7d642d71"),
             (Paths.V31Installed,165888,"730ebbf903264129b47f959175dc1fd2748b89b308addd8b8cfe83bcf2682659"),
             (Paths.V30Installed,163840,"708a6008ad3d06377ac38a245051982ea2dda7f1269b73c416045a696444eee7"),
@@ -92,8 +93,9 @@ namespace MacDesk
         internal static string Upgrade(Action<bool> shortcut,Action<string> migrate)
         {
             string stage="检查旧版";
+            string previous;
             try {
-                string previous=RegisteredPredecessor;
+                previous=RegisteredPredecessor;
                 if (!PreviousVersion(previous))
                     throw new InvalidDataException("未找到支持的原版程序或原始 MacDesk 配置，已停止升级。");
                 stage="复制新版";
@@ -112,20 +114,27 @@ namespace MacDesk
             } catch (InvalidDataException) { throw; }
             catch (Exception e) { throw Failure(stage,e); }
             try {
-                (shortcut ?? Shortcut)(true);
+                if (shortcut!=null) shortcut(true);
+                else {
+                    Shortcut(true);
+                    // Only retire this upgrade's verified old link once the new one exists.
+                    UpdateLink(Paths.LegacyLink,false,previous);
+                }
                 return "已升级并启用。请重启 ChatGPT 或 Codex，新建对话。";
             } catch {
                 return "已升级。快捷方式未更新，请用新版安装包打开控制台，勿用旧版快捷方式。";
             }
         }
 
-        const string Description="开启、暂停或移除 MacDesk";
-        internal static bool ManagedLink(string target,string arguments,string working,string description,bool add)
+        const string Description="开启、暂停或移除 DeskOar";
+        const string LegacyDescription="开启、暂停或移除 MacDesk";
+        internal static bool ManagedLink(string target,string arguments,string working,string description,string previous=null)
         {
-            if (!String.IsNullOrEmpty(arguments) || description!=Description ||
+            if (!String.IsNullOrEmpty(arguments) ||
                 !String.Equals(working,Paths.Home,StringComparison.OrdinalIgnoreCase)) return false;
-            return String.Equals(target,Paths.Installed,StringComparison.OrdinalIgnoreCase) ||
-                (add && PreviousVersion(target));
+            if (previous!=null) return description==LegacyDescription &&
+                String.Equals(target,previous,StringComparison.OrdinalIgnoreCase) && PreviousVersion(previous);
+            return description==Description && String.Equals(target,Paths.Installed,StringComparison.OrdinalIgnoreCase);
         }
 
         // Native Unicode shell links avoid relying on the optional Windows
@@ -154,9 +163,9 @@ namespace MacDesk
             void Resolve(IntPtr hwnd,uint flags);
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
         }
-        static void Shortcut(bool add)
+        static void Shortcut(bool add) => UpdateLink(Paths.Link,add,null);
+        static void UpdateLink(string path,bool add,string previous)
         {
-            string path=Paths.Link;
             if (!Path.IsPathRooted(path)) throw new IOException("无法定位桌面。");
             bool exists=File.Exists(path);
             if (!add && !exists) return;
@@ -174,7 +183,7 @@ namespace MacDesk
                     link.GetArguments(args,args.Capacity);
                     link.GetWorkingDirectory(work,work.Capacity);
                     link.GetDescription(description,description.Capacity);
-                    if (!ManagedLink(target.ToString(),args.ToString(),work.ToString(),description.ToString(),add))
+                    if (!ManagedLink(target.ToString(),args.ToString(),work.ToString(),description.ToString(),previous))
                         throw new IOException("已有同名快捷方式。");
                 }
                 if (!add) { File.Delete(path); return; }
@@ -217,7 +226,7 @@ namespace MacDesk
             if (Config.Present()) throw new IOException("配置未移除，请退出 ChatGPT 后重试。");
             if (!HasCopy) throw new IOException("新版文件已变化，已保留。");
             if (Here) File.Move(Paths.Installed,Path.Combine(Path.GetTempPath(),
-                "MacDesk-removed-"+Guid.NewGuid().ToString("N")+".exe"));
+                "DeskOar-removed-"+Guid.NewGuid().ToString("N")+".exe"));
             else File.Delete(Paths.Installed);
             try { (shortcut ?? Shortcut)(false); } catch { return "已移除服务，桌面快捷方式未更改。"; }
             return "已关闭控制并移除配置。请重启 ChatGPT 以刷新工具列表。";

@@ -11,7 +11,7 @@ using System.Windows.Automation;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 using Element = System.Windows.Automation.AutomationElement;
 
-namespace MacDesk
+namespace DeskOar
 {
     // One instance per stdio connection, called serially on the MTA thread.
     internal sealed partial class WindowsDesktop : IDesktop

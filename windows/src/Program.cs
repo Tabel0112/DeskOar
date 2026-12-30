@@ -4,14 +4,14 @@ using System.Reflection;
 using System.Threading;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
-[assembly: AssemblyTitle("MacDesk for Windows")]
-[assembly: AssemblyDescription("MacDesk local desktop tools for Windows")]
-[assembly: AssemblyProduct("MacDesk for Windows")]
-[assembly: AssemblyVersion("0.7.0.0")]
-[assembly: AssemblyFileVersion("0.7.0.0")]
+[assembly: AssemblyTitle("DeskOar for Windows")]
+[assembly: AssemblyDescription("DeskOar local desktop tools for Windows")]
+[assembly: AssemblyProduct("DeskOar for Windows")]
+[assembly: AssemblyVersion("0.7.1.0")]
+[assembly: AssemblyFileVersion("0.7.1.0")]
 [assembly: ComVisible(false)]
 
-namespace MacDesk
+namespace DeskOar
 {
     internal static class Program
     {
@@ -40,21 +40,22 @@ namespace MacDesk
                     try {
                         if (!mutex.WaitOne(0)) {
                             MessageBox.Show(chinese
-                                ? "控制台已打开。如需升级，请先关闭旧版 MacDesk 控制台，再双击新版安装包。"
-                                : "The MacDesk panel is already open. To upgrade, close the old panel and reopen the new installer.",
-                                "MacDesk");
+                                ? "控制台已打开。如需升级，请先关闭已打开的控制台，再双击新版安装包。"
+                                : "A control panel is already open. To upgrade, close that panel and reopen this installer.",
+                                "DeskOar");
                             return;
                         }
                     } catch (AbandonedMutexException) {}
                     try { Application.Run(new PanelWindow()); }
                     finally { mutex.ReleaseMutex(); }
                 }
-            } catch (Exception ex) { MessageBox.Show(ex.Message,chinese ? "MacDesk 启动失败" : "MacDesk could not start"); }
+            } catch (Exception ex) { MessageBox.Show(ex.Message,chinese ? "DeskOar 启动失败" : "DeskOar could not start"); }
         }
     }
 
     internal static class Paths
     {
+        // Retain the shared directory so upgrades and Pause now can find older permits.
         public static readonly string Home = Path.Combine(Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData),"Programs","MacDesk");
         static readonly string Version=typeof(Program).Assembly.GetName().Version.ToString(3);
@@ -78,7 +79,9 @@ namespace MacDesk
         public static readonly string V31Permit = Path.Combine(Home,"desktop-0.3.1.permit");
         public static readonly string V60Installed = Path.Combine(Home,"MacDesk-0.6.0.exe");
         public static readonly string V60Permit = Path.Combine(Home,"desktop-0.6.0.permit");
-        public static readonly string Installed = Path.Combine(Home,"MacDesk-"+Version+".exe");
+        public static readonly string V70Installed = Path.Combine(Home,"MacDesk-0.7.0.exe");
+        public static readonly string V70Permit = Path.Combine(Home,"desktop-0.7.0.permit");
+        public static readonly string Installed = Path.Combine(Home,"DeskOar-"+Version+".exe");
         public static readonly string Permit = Path.Combine(Home,"desktop-"+Version+".permit");
         // The managed command is absolute. A client can supply different profile
         // directories, so the server must not re-derive this path from its environment.
@@ -103,7 +106,8 @@ namespace MacDesk
                 return Path.Combine(dir,"config.toml");
             }
         }
-        public static string Link => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                                                   "MacDesk 控制台.lnk");
+        static string Desktop => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        public static string Link => Path.Combine(Desktop,"DeskOar 控制台.lnk");
+        public static string LegacyLink => Path.Combine(Desktop,"MacDesk 控制台.lnk");
     }
 }

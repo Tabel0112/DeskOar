@@ -1,4 +1,4 @@
-"""Offline stdio checks. Run python tests/protocol.py MacDesk.exe --mcp
+"""Offline stdio checks. Run python tests/protocol.py DeskOar.exe --mcp
 or python tests/protocol.py --fake FakeDesktop.exe for the isolated test build.
 No valid desktop action is sent to the production executable.
 """
@@ -90,7 +90,7 @@ def protocol(c):
     assert c.rpc("ping") == {}
     params = dict(protocolVersion="future", capabilities={}, clientInfo=dict(name="offline", version="1"))
     result = c.rpc("initialize", params)
-    assert result["serverInfo"] == dict(name="macdesk-windows", version="0.7.0")
+    assert result["serverInfo"] == dict(name="deskoar-windows", version="0.7.1")
     assert result["protocolVersion"] == "2025-11-25"
     c.send("notifications/initialized", {})
     c.rpc("initialize", params, -32602)
@@ -105,7 +105,7 @@ def protocol(c):
         assert schema["additionalProperties"] is False and isinstance(schema["required"], list)
     status = c.call("status")
     local = status.get("localPaused", False)
-    assert status["version"] == "0.7.0" and status["profile"] == "core" and status["paused"] is local
+    assert status["version"] == "0.7.1" and status["profile"] == "core" and status["paused"] is local
     assert c.call("desk_stop")["paused"] and c.call("status")["paused"]
     c.call("desk_apps", "PAUSED")
     c.call("desk_search", "PAUSED", window="w", query="星")

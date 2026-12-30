@@ -1,5 +1,5 @@
 """Integration with an ephemeral Codex host, without touching its configuration.
-    python tests/codex.py path/to/MacDesk.exe --mcp
+    python tests/codex.py path/to/DeskOar.exe --mcp
 On a non-Windows machine one may prefix the binary path with Mono for transport tests.
 """
 import json, os, queue, subprocess, sys, tempfile, threading
@@ -10,7 +10,7 @@ fixture=sys.argv[-1]=="--fixture"
 if fixture: sys.argv.pop()
 expect_enabled=sys.argv[-1]=='--expect-enabled'
 if expect_enabled: sys.argv.pop()
-name='macdesk_probe'
+name='deskoar'
 cmd=['codex','app-server','--stdio']
 server={'command':str(Path(sys.argv[1]).resolve()),'args':sys.argv[2:]}
 extra={k:os.environ[k] for k in ['MONO_CFG_DIR','MONO_PATH'] if k in os.environ}
@@ -19,7 +19,7 @@ for k,v in server.items():
     value=json.dumps(v,ensure_ascii=False)
     if k=='env':value='{ '+', '.join(a+'='+json.dumps(b) for a,b in v.items())+' }'
     cmd+=['-c',f'mcp_servers.{name}.{k}={value}']
-with tempfile.TemporaryDirectory(prefix="macdesk-codex-") as profile:
+with tempfile.TemporaryDirectory(prefix="deskoar-codex-") as profile:
     p=subprocess.Popen(cmd,stdin=subprocess.PIPE,stdout=subprocess.PIPE,env=dict(os.environ,CODEX_HOME=profile))
     q=queue.Queue()
     def read():
@@ -40,12 +40,14 @@ with tempfile.TemporaryDirectory(prefix="macdesk-codex-") as profile:
                 assert 'result' in msg, msg.get('error',{}).get('message','unknown')
                 return msg['result']
     try:
-        rpc('initialize',{'clientInfo':{'name':'macdesk_test','version':'0.7.0'},'capabilities':{'experimentalApi':True}})
+        rpc('initialize',{'clientInfo':{'name':'deskoar_test','version':'0.7.1'},'capabilities':{'experimentalApi':True}})
         rpc('initialized',{},True)
         tid=rpc('thread/start',{'ephemeral':True,'cwd':str(root)})['thread']['id']
         servers=rpc('mcpServerStatus/list',{'threadId':tid,'serverName':name})['data']
         service=next(s for s in servers if s['name']==name)
         print(service.get('runtimeStatus'),service.get('serverInfo'),len(service['tools']),flush=True)
+        assert service['serverInfo']['name']=='deskoar-windows'
+        assert service['serverInfo']['version']=='0.7.1'
         assert len(service['tools'])==17
         assert 'desk_search' in service['tools']
         def call(tool,**args):
@@ -54,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="macdesk-codex-") as profile:
             return json.loads(reply['content'][0]['text'])
         status=call('status')
         print('status',status,flush=True)
-        assert status['version']=='0.7.0' and status['profile']=='core'
+        assert status['version']=='0.7.1' and status['profile']=='core'
         if expect_enabled: assert status['localAccess']=='enabled' and not status['paused']
         if fixture:
             app=next(row for row in call("desk_apps")["apps"] if row["active"])

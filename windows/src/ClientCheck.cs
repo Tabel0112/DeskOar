@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-namespace MacDesk
+namespace DeskOar
 {
     // Only active permissions and the managed registration affect upgrade.
     // A client may keep a revoked server alive until its next restart.

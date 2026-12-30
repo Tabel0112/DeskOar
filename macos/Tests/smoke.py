@@ -12,13 +12,13 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "macdesk"
+NAME = "deskoar"
 BINARY = ROOT / "bin" / NAME
 ALL_TOOLS = {"desk_stop", "desk_resume"} | set("desk_apps desk_open_app desk_open_url desk_windows desk_focus desk_inspect desk_action desk_screenshot desk_click_at desk_scroll desk_type desk_key desk_release status list_windows bind_textedit open_demo open_calculator inspect click type_text scroll drag screenshot web_open web_inspect web_click web_fill web_scroll web_back web_screenshot web_close".split())
 
 
 CORE = {name for name in ALL_TOOLS if name.startswith("desk_") or name == "status"}
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 
 
 class Rejection(str):
@@ -40,8 +40,8 @@ class Client:
             self.profile = tempfile.TemporaryDirectory()
             env["CODEX_HOME"] = self.profile.name
             command = ["codex", "app-server", "--stdio",
-                       "-c", "mcp_servers.macdesk.command=" + json.dumps(str(BINARY), ensure_ascii=False),
-                       "-c", "mcp_servers.macdesk.args=" + json.dumps(args)]
+                       "-c", "mcp_servers.deskoar.command=" + json.dumps(str(BINARY), ensure_ascii=False),
+                       "-c", "mcp_servers.deskoar.args=" + json.dumps(args)]
         else:
             command = [str(BINARY)] + args
         self.proc = subprocess.Popen(command, env=env, cwd=ROOT, stdout=subprocess.PIPE, stdin=subprocess.PIPE)
@@ -85,7 +85,7 @@ class Client:
         raise TimeoutError(method)
 
     def connect(self):
-        info = {"name":"macdesk_smoke","version":VERSION}
+        info = {"name":"deskoar_smoke","version":VERSION}
         if self.codex:
             self.request("initialize", {"clientInfo": info, "capabilities":{"experimentalApi": True}})
             self.send({"method":"initialized"})
@@ -93,12 +93,14 @@ class Client:
             self.thread = thread["thread"]["id"]
             servers = self.request("mcpServerStatus/list", {"threadId":self.thread, "serverName":NAME})["data"]
             entry = next(s for s in servers if s["name"] == NAME)
+            assert entry["serverInfo"]["name"] == NAME, entry["serverInfo"]
             assert entry["serverInfo"]["version"] == VERSION, entry["serverInfo"]
             names = set(entry["tools"])
             print("Codex app-server:", entry.get("runtimeStatus"), entry.get("serverInfo"))
         else:
             self.request("tools/list", {}, -32002)
             init = self.request("initialize", {"protocolVersion":"2025-11-25","clientInfo":info,"capabilities":{}})
+            assert init["serverInfo"]["name"] == NAME, init["serverInfo"]
             assert init["serverInfo"]["version"] == VERSION
             assert init["protocolVersion"] == "2025-11-25"
             self.send({"jsonrpc":"2.0","method":"notifications/initialized"})
@@ -222,7 +224,7 @@ def run(client, output):
     assert call("inspect", target="demo") == before
     print("PASS invalid arguments rejected, demo unchanged")
     start = call("screenshot", image=True)
-    sample = "Codex × MacDesk · 测试成功"
+    sample = "Codex × DeskOar · 测试成功"
     call("type_text", text=sample)
     typed = call("inspect", target="demo")
     assert typed["input"] == sample and typed["applied"] != sample, typed

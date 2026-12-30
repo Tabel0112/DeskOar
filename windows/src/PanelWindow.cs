@@ -7,7 +7,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
-namespace MacDesk
+namespace DeskOar
 {
     internal sealed class PanelWindow : Form
     {
@@ -92,7 +92,7 @@ namespace MacDesk
             header.Padding=new Padding(28,16,24,16);
             var title=Line(19,Color.White,0,true);
             title.Margin=Padding.Empty;
-            title.Text="MacDesk";
+            title.Text="DeskOar";
             var brand=Row(38,62);
             brand.Controls.Add(title);
             var platform=Line(10,Color.FromArgb(158,232,217),0);
@@ -153,7 +153,7 @@ namespace MacDesk
 
         void Translate()
         {
-            Text="MacDesk   ·   "+Local("Windows 控制面板","Windows control panel");
+            Text="DeskOar   ·   "+Local("Windows 控制面板","Windows control panel");
             language.Text=Local("English","简体中文");
             guidance.Text=Local("启用后，Codex 可读取窗口、截图并操作键鼠。请只授权可信任务。\n关闭面板不会暂停桌面控制。",
                 "Codex can read windows, take screenshots and control your mouse and keyboard. Only allow trusted tasks. Closing this panel leaves access unchanged.");
@@ -196,14 +196,14 @@ namespace MacDesk
             }
             bool blocked=busy || testing;
             bool pauseFirst=any && !installed && !upgrading;
-            registration.Text=busy ? Local("正在处理 MacDesk 配置…","Setting up MacDesk for Codex…") :
+            registration.Text=busy ? Local("正在处理 DeskOar 配置…","Setting up DeskOar for Codex…") :
                 !checkedOnce ? Local("正在检查 Codex 配置…","Checking Codex settings…") :
                 !known ? Local("无法读取配置，仍可立即暂停。","Unable to check settings. Pause now is still available.") :
                 upgrading ? Local("可升级到新版。升级将暂停旧连接，请在完成后重启客户端。",
                     "Upgrade available. This pauses older connections. Restart your client afterward.") :
                 installed ? Local("已完成 Codex 配置。","Configured for Codex.") :
                 pauseFirst ? Local("请先暂停旧版，再安装此版本。","Pause the older version before installing.") :
-                Local("首次使用时，MacDesk 会将本机服务添加到 Codex 配置。","Setup adds MacDesk to your local Codex settings.");
+                Local("首次使用时，DeskOar 会将本机服务添加到 Codex 配置。","Setup adds DeskOar to your local Codex settings.");
             main.Text=busy ? Local("处理中…","Working…") : !checkedOnce ? Local("检查中…","Checking…") :
                 !known ? Local("重新检查","Check again") : upgrading ? Local("升级并启用","Upgrade and enable") :
                 pauseFirst ? Local("请先暂停","Pause first") : !installed ? Local("安装并启用","Install and enable") :
@@ -277,15 +277,15 @@ namespace MacDesk
 
         void Remove()
         {
-            if(MessageBox.Show(this,Local("请先完全退出 ChatGPT 和 Codex。要暂停桌面控制并移除本机 MacDesk 和它添加的配置吗？",
-                "Quit ChatGPT and Codex first. Pause desktop control and remove MacDesk and its Codex settings?"),
-                Local("卸载 MacDesk","Uninstall MacDesk"),MessageBoxButtons.OKCancel,MessageBoxIcon.Question,
+            if(MessageBox.Show(this,Local("请先完全退出 ChatGPT 和 Codex。要暂停桌面控制并移除本机 DeskOar 和它添加的配置吗？",
+                "Quit ChatGPT and Codex first. Pause desktop control and remove DeskOar and its Codex settings?"),
+                Local("卸载 DeskOar","Uninstall DeskOar"),MessageBoxButtons.OKCancel,MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2)!=DialogResult.OK) return;
             try {
                 var result=Installation.Remove();
                 MessageBox.Show(this,Local(result,result.Contains("快捷方式") ?
-                    "MacDesk removed. The desktop shortcut was left unchanged." :
-                    "Desktop control paused and MacDesk removed. Restart ChatGPT to refresh the tool list."),"MacDesk");
+                    "DeskOar removed. The desktop shortcut was left unchanged." :
+                    "Desktop control paused and DeskOar removed. Restart ChatGPT to refresh the tool list."),"DeskOar");
                 Close();
             } catch(Exception e) {
                 Notice(e.Message,"Removal failed. Quit ChatGPT and Codex and try again.\r\n"+e.Message,true);
@@ -300,7 +300,7 @@ namespace MacDesk
                 testing=true;
                 RefreshAccess();
                 Notice("正在检查本机服务和搜索功能，请勿切换窗口。","Checking the local service and test window. Please keep the test in focus.");
-                string title="MacDesk "+Guid.NewGuid().ToString("N").Substring(0,8);
+                string title="DeskOar "+Guid.NewGuid().ToString("N").Substring(0,8);
                 // Keep the fixture separate from the private panel and its owned dialogs.
                 using (var fixture=new Form {Text=title,AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi,
                     StartPosition=FormStartPosition.CenterScreen, ClientSize=new Size(400,126),ShowInTaskbar=false}) {

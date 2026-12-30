@@ -26,7 +26,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using Map=System.Collections.Generic.Dictionary<string,object>;
-namespace MacDesk {
+namespace DeskOar {
 
 class Rect {
     public double X,Y,Width=50,Height=24;

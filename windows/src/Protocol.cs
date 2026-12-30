@@ -8,7 +8,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
-namespace MacDesk
+namespace DeskOar
 {
     internal interface IDesktop
     {
@@ -49,7 +49,7 @@ namespace MacDesk
 
     internal sealed class Protocol
     {
-        internal const string Version = "0.7.0";
+        internal const string Version = "0.7.1";
         static readonly string[] Versions = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" };
         const string Instructions = "Use authorized targets only. Stop on human verification. Use desk_apps for window IDs. For text use desk_inspect mode=read. For appearance inspect in full mode then request desk_screenshot. " +
             "For a focused native form use desk_search(window,query). For web forms include the authorized expectedOrigin or inspect first. " +
@@ -391,7 +391,7 @@ namespace MacDesk
                 version = Versions.Contains(requested) ? requested : Versions[0];
                 return Success(id, new Map {
                     ["protocolVersion"] = version,
-                    ["serverInfo"] = new Map { ["name"] = "macdesk-windows", ["version"] = Version },
+                    ["serverInfo"] = new Map { ["name"] = "deskoar-windows", ["version"] = Version },
                     ["capabilities"] = new Map { ["tools"] = new Map { ["listChanged"] = false } },
                     ["instructions"] = Instructions
                 });

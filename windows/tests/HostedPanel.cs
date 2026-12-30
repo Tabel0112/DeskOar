@@ -59,9 +59,9 @@ static class HostedPanel
         Console.OutputEncoding=new System.Text.UTF8Encoding(false);
         var config=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
         var home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MacDesk");
-        var shortcut=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"MacDesk 控制台.lnk");
+        var shortcut=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"DeskOar 控制台.lnk");
         if (Directory.Exists(home) || File.Exists(shortcut)) return 3;
-        var start=new ProcessStartInfo(Path.GetFullPath("build/MacDesk-Setup.exe")) {UseShellExecute=false};
+        var start=new ProcessStartInfo(Path.GetFullPath("build/DeskOar-Setup.exe")) {UseShellExecute=false};
         start.EnvironmentVariables["CODEX_HOME"]=config;
         panel=Process.Start(start);
         try {
@@ -77,8 +77,9 @@ static class HostedPanel
             Console.WriteLine(Notice());
             var linked=File.Exists(shortcut);
             Console.WriteLine("Shortcut present: "+linked);
-            if (!File.Exists(Path.Combine(config,"config.toml"))) throw new Exception("Missing Codex settings");
-            if (!File.Exists(Path.Combine(home,"desktop-0.7.0.permit"))) throw new Exception("Missing permit");
+            var settings=Path.Combine(config,"config.toml");
+            if (!File.ReadAllText(settings).Contains("[mcp_servers.deskoar]")) throw new Exception("Missing DeskOar settings");
+            if (!File.Exists(Path.Combine(home,"desktop-0.7.1.permit"))) throw new Exception("Missing permit");
             if (Find("Self-test")?.Current.IsEnabled!=true) throw new Exception("Self-test disabled");
             Click("Self-test");
             Wait("search readback",()=>Notice().StartsWith("Self-test "));
@@ -93,7 +94,7 @@ static class HostedPanel
             Click("English");
             var owner=root;
             Click("Uninstall");
-            foreach(var caption in new[]{"Uninstall MacDesk","MacDesk"}) {
+            foreach(var caption in new[]{"Uninstall DeskOar","DeskOar"}) {
                 Wait(caption,()=>{
                     var filter=new AndCondition(new PropertyCondition(Element.ProcessIdProperty,panel.Id),
                         new PropertyCondition(Element.NameProperty,caption),
@@ -109,8 +110,7 @@ static class HostedPanel
             }
             if (!panel.WaitForExit(10000) || File.Exists(shortcut) || Directory.GetFiles(home,"*.exe").Length>0)
                 throw new Exception("Uninstall did not finish");
-            var settings=Path.Combine(config,"config.toml");
-            if (File.Exists(settings) && File.ReadAllText(settings).Contains("[mcp_servers.macdesk]"))
+            if (File.Exists(settings) && File.ReadAllText(settings).Contains("[mcp_servers.deskoar]"))
                 throw new Exception("Codex registration was not removed");
             if (!linked) throw new Exception("Missing shortcut");
             Console.WriteLine("PASS language switch, global pause and native uninstall");

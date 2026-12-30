@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
-namespace MacDesk
+namespace DeskOar
 {
     // Called on the panel's UI thread. An activation request can finish after
     // a newer pause click while an installation is running in the background.
@@ -54,7 +54,7 @@ namespace MacDesk
             bool Named(string known) => String.Equals(Path.GetFileName(path),Path.GetFileName(known),
                 StringComparison.OrdinalIgnoreCase);
             if (Named(Paths.LegacyPermit) || Named(Paths.V13Permit) || Named(Paths.V14Permit)) return "";
-            string version=Named(Paths.Permit) ? "v70" : Named(Paths.V60Permit) ? "v60" :
+            string version=Named(Paths.Permit) ? "v71" : Named(Paths.V70Permit) ? "v70" : Named(Paths.V60Permit) ? "v60" :
                 Named(Paths.V31Permit) ? "v31" :
                 Named(Paths.V30Permit) ? "v30" :
                 Named(Paths.V20Permit) ? "v20" :
@@ -124,7 +124,7 @@ namespace MacDesk
         }
         // Revocation must work with no config, no installed EXE and no Codex
         // connection. Never enumerate the directory or touch unrelated files.
-        static string[] Permits => new[]{Paths.Permit,Paths.V60Permit,Paths.V31Permit,Paths.V30Permit,Paths.V20Permit,Paths.V17Permit,Paths.V16Permit,Paths.V15Permit,Paths.V14Permit,Paths.V13Permit,Paths.LegacyPermit};
+        static string[] Permits => new[]{Paths.Permit,Paths.V70Permit,Paths.V60Permit,Paths.V31Permit,Paths.V30Permit,Paths.V20Permit,Paths.V17Permit,Paths.V16Permit,Paths.V15Permit,Paths.V14Permit,Paths.V13Permit,Paths.LegacyPermit};
         internal static void PauseAll()
         {
             var errors=new System.Collections.Generic.List<Exception>();
@@ -183,7 +183,7 @@ namespace MacDesk
                     ["snapshotSeconds"]=120,["screenCapture"]="PrintWindow",["input"]="SendInput" };
             }
             if (name=="desk_release") { instance=null; return new Map {["released"]=true}; }
-            if (token==null) throw new DeskError("PAUSED","MacDesk "+Protocol.Version+" 本机授权状态 "+reason+"。请检查控制台版本并重启客户端。desk_resume 无法修改本机授权。");
+            if (token==null) throw new DeskError("PAUSED","DeskOar "+Protocol.Version+" 本机授权状态 "+reason+"。请检查控制台版本并重启客户端。desk_resume 无法修改本机授权。");
             if (instance==null) instance=new WindowsDesktop(()=>ServiceRead(out _,out _)==token);
             using (var linked=CancellationTokenSource.CreateLinkedTokenSource(cancel)) {
                 using (var watcher=new System.Threading.Timer(tick=>{

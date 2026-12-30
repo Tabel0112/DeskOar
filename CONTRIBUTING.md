@@ -8,16 +8,16 @@ Use Python 3.10+, the .NET SDK with Roslyn and the .NET Framework 4.8 targeting 
 
 ```powershell
 python -B check.py
-python -B tests/protocol.py build/MacDesk-Setup.exe --mcp
+python -B tests/protocol.py build/DeskOar-Setup.exe --mcp
 ```
 
 `python -B build.py` builds just the executable. The test suite exercises configuration, installation, focus recovery, search selection, transport and simulated UI Automation trees. The hosted panel test is for a disposable GitHub-hosted Windows runner only. It installs and enables the packaged server, runs a local UI test and checks pause and removal. The installed server also drives Chrome and Edge with temporary profiles and loopback pages. It checks tab changes, page text, crop pixels, pointer input, scrolling, focus and Notepad launch. Never run these hosted tests on a personal desktop.
 
-For a cross-build, set `NET48_REFS` to the reference directory, `CSC` to Roslyn's csc.dll and `DOTNET` to the host. With Mono, set `MONO` to the executable and run `python3 -B check.py`. For packaged installation checks use `python3 -B tests/release.py "$MONO" build/MacDesk-Setup.exe`. This last check substitutes the shortcut and uses temporary user profiles. Legacy upgrade fixtures are optional and are not distributed here.
+For a cross-build, set `NET48_REFS` to the reference directory, `CSC` to Roslyn's csc.dll and `DOTNET` to the host. With Mono, set `MONO` to the executable and run `python3 -B check.py`. For packaged installation checks use `python3 -B tests/release.py "$MONO" build/DeskOar-Setup.exe`. This last check substitutes the shortcut and uses temporary user profiles. Legacy upgrade fixtures are optional and are not distributed here.
 
 ## macOS
 
-Run `make` in `macos/` with Xcode command line tools, a macOS 14+ SDK and Python 3. The build embeds pages from `Pages/`. Only `bin/macdesk` is needed to run the server.
+Run `make` in `macos/` with Xcode command line tools, a macOS 14+ SDK and Python 3. The build embeds pages from `Pages/`. Only `bin/deskoar` is needed to run the server.
 
 | Command | What to expect |
 |---|---|

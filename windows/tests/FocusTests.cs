@@ -1,7 +1,7 @@
 using System;
 using System.Threading;
-using MacDesk;
-using State = MacDesk.Foreground.State;
+using DeskOar;
+using State = DeskOar.Foreground.State;
 class FocusTests
 {
     static void Check(bool condition) { if(!condition) throw new Exception("Assertion failed"); }

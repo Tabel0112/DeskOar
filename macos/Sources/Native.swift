@@ -151,7 +151,7 @@ private final class Demo: NSObject {
 
     override init() {
         super.init()
-        window.title = "MacDesk"
+        window.title = "DeskOar"
         window.isReleasedWhenClosed = false
         window.contentView = root
         window.center()
@@ -165,7 +165,7 @@ private final class Demo: NSObject {
             root.addSubview(field)
         }
         label("Interaction lab", 17, 23, .bold)
-        label("Try these controls by hand or through MacDesk.", 49, 13, .regular, color: .secondaryLabelColor)
+        label("Try these controls by hand or through DeskOar.", 49, 13, .regular, color: .secondaryLabelColor)
         label("Message", 89, 14, .semibold)
         input.frame = NSRect(x: 24, y: 114, width: 372, height: 26)
         input.font = .systemFont(ofSize: 15)

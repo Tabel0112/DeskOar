@@ -10,7 +10,7 @@ from desktop import center
 from benchmark import benchmark
 
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-PAGE = b'''<!doctype html><meta charset="utf-8"><title>MacDesk Browser Test</title>
+PAGE = b'''<!doctype html><meta charset="utf-8"><title>DeskOar Browser Test</title>
 <style>body{height:3000px;margin:40px;font:20px system-ui} input,button{font:inherit;padding:8px}
 p{position:fixed;bottom:40px}</style>
 <label>Sample <input aria-label="Test input" id="sample"></label>
@@ -27,7 +27,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type','text/html')
         self.end_headers()
         if self.path == "/other":
-            self.wfile.write(b"<title>MacDesk Other</title><h1>Second tab marker</h1>")
+            self.wfile.write(b"<title>DeskOar Other</title><h1>Second tab marker</h1>")
             return
         self.wfile.write(PAGE)
         if self.path == "/next":
@@ -54,7 +54,7 @@ def run(client, process, url, samples):
             continue
         rows = call('desk_windows',pid=process.pid)['windows']
         for w in rows:
-            if 'MacDesk Browser Test' in w['title']:
+            if 'DeskOar Browser Test' in w['title']:
                 window=w['id']
         if window:
             break
@@ -88,7 +88,7 @@ def run(client, process, url, samples):
         bad = call('desk_screenshot',snapshot=data['snapshot'],x=20,y=100,width=65535,height=250,reject=True)
         assert bad.state['code'] == 'INVALID_ARGUMENT'
     field = find(data,'Test input')
-    sample = 'MacDesk 中文 42'
+    sample = 'DeskOar 中文 42'
     call('desk_action',snapshot=data['snapshot'],id=field['id'],action='setValue',text=sample)
     data = inspect()
     assert find(data,'Test input')['value']==sample
@@ -155,7 +155,7 @@ def run(client, process, url, samples):
     assert 'Page-only tab' not in str(tabs) and 'Repeated sample' not in str(tabs),tabs
     assert call('desk_screenshot',snapshot=tabs['snapshot'],reject=True).state['code']=='ACTION_UNAVAILABLE'
     print('Chrome tabs',[(c['role'],c['label'],c['actions'],c.get('selected')) for c in tabs['controls']])
-    target = next(c for c in tabs['controls'] if 'MacDesk Other' in c['label'])
+    target = next(c for c in tabs['controls'] if 'DeskOar Other' in c['label'])
     assert target['actions'] == ['press']
     call('desk_action',snapshot=tabs['snapshot'],id=target['id'],action='press')
     wait_page('other','Second tab marker')

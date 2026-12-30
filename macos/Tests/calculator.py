@@ -51,7 +51,7 @@ def run(client):
         if time.monotonic() >= deadline:
             raise RuntimeError("Calculator did not expose 42 in the result.")
         time.sleep(.15)
-    print("PASS Codex → macdesk → Apple Calculator: 7 × 6 = 42, old IDs rejected")
+    print("PASS Codex → deskoar → Apple Calculator: 7 × 6 = 42, old IDs rejected")
 
 
 if __name__ == "__main__":

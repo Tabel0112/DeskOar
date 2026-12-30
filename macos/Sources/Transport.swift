@@ -72,7 +72,7 @@ final class Transport: @unchecked Sendable {
 
     @MainActor func run(_ server: MCPServer) async {
         let requests = AsyncStream<Request>(bufferingPolicy:.bufferingOldest(128)) { stream in
-            DispatchQueue(label:"macdesk.input").async { self.read(stream) }
+            DispatchQueue(label:"deskoar.input").async { self.read(stream) }
         }
         for await request in requests {
             // No suspension before registering the task, so a cancellation

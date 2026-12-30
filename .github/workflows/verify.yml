@@ -36,18 +36,18 @@ jobs:
       - name: Build and run isolated tests
         run: python -B check.py
       - name: Test packaged stdio server
-        run: python -B tests/protocol.py build/MacDesk-Setup.exe --mcp
+        run: python -B tests/protocol.py build/DeskOar-Setup.exe --mcp
       - name: Install and exercise the Windows panel
         run: |
           python -B build.py panel-test
           ./build/HostedPanel.exe
       - name: Package the tested executable
         run: |
-          $exe = 'build/MacDesk-Setup.exe'
+          $exe = 'build/DeskOar-Setup.exe'
           $version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path $exe).Path).FileVersion
           $version = ([version]$version).ToString(3)
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and "v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag mismatch" }
-          $name = "MacDesk-Windows-$version-Setup.exe"
+          $name = "DeskOar-Windows-$version-Setup.exe"
           New-Item -ItemType Directory -Path dist
           Copy-Item $exe "dist/$name"
           $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
@@ -78,4 +78,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum -c SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "MacDesk $GITHUB_REF_NAME" --notes-file docs/release.md dist/*
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "DeskOar $GITHUB_REF_NAME" --notes-file docs/release.md dist/*

@@ -7,14 +7,14 @@ using System.Text;
 
 using Map=System.Collections.Generic.Dictionary<string,object>;
 
-namespace MacDesk
+namespace DeskOar
 {
     // Talk to the actual installed EXE over a pipe. Only the owner's private
     // throwaway window can be written to. No mouse or keyboard events.
     internal sealed class Probe
     {
         internal const int ToolCount=17;
-        public const string Sample="MacDesk 中文测试";
+        public const string Sample="DeskOar 中文测试";
         readonly Process process;
         readonly StreamWriter input;
         int seq;
@@ -55,7 +55,7 @@ namespace MacDesk
         }
         void Run(int pid,string title,string fieldLabel)
         {
-            Request("initialize",new {protocolVersion="2025-11-25",capabilities=new {},clientInfo=new {name="MacDesk",version=Protocol.Version}});
+            Request("initialize",new {protocolVersion="2025-11-25",capabilities=new {},clientInfo=new {name="DeskOar",version=Protocol.Version}});
             input.WriteLine("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
             if(((IEnumerable)Request("tools/list",new {})["tools"]).Cast<object>().Count()!=ToolCount)
                 throw new IOException("工具列表不完整。");

@@ -1,9 +1,9 @@
-// Test-only entry point. Compile with src/Protocol.cs, never include in MacDesk.exe.
+// Test-only entry point. Compile with src/Protocol.cs, never include in DeskOar.exe.
 using System;
 using System.Threading;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
-namespace MacDesk
+namespace DeskOar
 {
     internal sealed class FakeDesktop : IDesktop
     {

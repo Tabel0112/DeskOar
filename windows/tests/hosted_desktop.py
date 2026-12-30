@@ -12,7 +12,7 @@ import time
 
 from protocol import server
 
-PAGE = """<!doctype html><meta charset="utf-8"><title>MacDesk {title}</title>
+PAGE = """<!doctype html><meta charset="utf-8"><title>DeskOar {title}</title>
 <style>
 body{{height:2600px;font:22px sans-serif}}
 main{{position:fixed;top:36px;left:40px}}
@@ -69,8 +69,8 @@ def visit(stack, client, browser, paths):
         report(browser + " exit")
     stack.callback(stop)
     rows = until(lambda: client.call("desk_windows", pid=proc.pid)["windows"],
-                 lambda rows: any("MacDesk " in w["title"] for w in rows), browser + " startup")
-    row = next(w for w in rows if "MacDesk " in w["title"])
+                 lambda rows: any("DeskOar " in w["title"] for w in rows), browser + " startup")
+    row = next(w for w in rows if "DeskOar " in w["title"])
     if not row["focused"]:
         client.call("desk_focus", window=row["id"])
     return proc.pid, row["id"]
@@ -129,7 +129,7 @@ def run(stack, c, url):
     edge, window = visit(stack, c, "edge", [url + "/Gamma"])
     read("Desktop sample Gamma")
     windows = c.call("desk_windows",pid=chrome)["windows"]
-    window = next(w["id"] for w in windows if "MacDesk " in w["title"])
+    window = next(w["id"] for w in windows if "DeskOar " in w["title"])
     c.call("desk_focus",window=window)
     read("Desktop sample")
     print("PASS Ctrl+Tab, Edge reading and focus back to Chrome",flush=True)
@@ -149,7 +149,7 @@ def run(stack, c, url):
 if __name__ == "__main__":
     if os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted" or os.environ.get("RUNNER_OS")!="Windows":
         raise SystemExit("Requires a disposable GitHub Windows runner.")
-    installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/MacDesk/MacDesk-0.7.0.exe"
+    installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/MacDesk/DeskOar-0.7.1.exe"
     start = time.monotonic()
 
     def report(stage):

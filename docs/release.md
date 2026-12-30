@@ -1,26 +1,21 @@
-## MacDesk 0.7.0
+## DeskOar 0.7.1
 
-[简体中文安装说明](https://github.com/Tabel0112/MacDesk/blob/v0.7.0/README.zh-CN.md) · [English guide](https://github.com/Tabel0112/MacDesk/tree/v0.7.0#readme)
+MacDesk is now **DeskOar**. The name covers both Windows and macOS. All `desk_*` tool names stay the same.
 
-**Windows** — Download **MacDesk-Windows-0.7.0-Setup.exe** below. Check its SHA-256 against **SHA256SUMS.txt**. The executable is unsigned. Open the panel, choose **Install and enable**, run **Self-test**, then restart Codex.
+[简体中文安装说明](https://github.com/Tabel0112/DeskOar/blob/v0.7.1/README.zh-CN.md) · [English guide](https://github.com/Tabel0112/DeskOar/tree/v0.7.1#readme) · [MIT license](https://github.com/Tabel0112/DeskOar/blob/v0.7.1/LICENSE)
 
-**macOS** — Download **Source code (zip)** below. Run `make` in the `macos` directory. The [setup guide](https://github.com/Tabel0112/MacDesk/tree/v0.7.0#macos) covers registration and permissions.
+### Windows
 
-[MIT license](https://github.com/Tabel0112/MacDesk/blob/v0.7.0/LICENSE) · [Tool examples](https://github.com/Tabel0112/MacDesk/blob/v0.7.0/docs/tools.md)
+Download **DeskOar-Windows-0.7.1-Setup.exe** and compare its SHA-256 with **SHA256SUMS.txt**. The installer is unsigned.
 
-### Highlights
+Close the old panel, open the new installer and choose **Upgrade and enable** or **Install and enable**. Run **Self-test**, restart Codex and check that `deskoar` reports **0.7.1**. The installer migrates supported MacDesk registrations and retains the original installation directory for compatibility. If you customized the old entry, review it before upgrading.
 
-- Read visible text without fetching the full control list. Select exposed native tabs by label and verify the resulting page.
-- Capture a region for visual detail. Both platforms report its location in the window and reject blank captures.
-- Windows can identify a single background window in the app list and launch WeChat from standard install locations. Focus still depends on Windows.
-- Windows can repeat a short read during a tab transition without repeating the action. A new inspection invalidates old controls.
-- Windows keeps the client connection private when launching an application so the connection can close while the app stays open.
-- These changes fit the existing 17 Windows and 16 macOS tools.
+### macOS
 
-### 升级提示
+Download **Source code (zip)** and follow the [macOS build instructions](https://github.com/Tabel0112/DeskOar/tree/v0.7.1#macos). The new executable is `bin/deskoar`. If you registered MacDesk manually, replace the old registration to avoid duplicate tools.
 
-新版支持按需读取文字、按标题选标签页和局部截图。Windows 增加了从常见安装目录启动微信的支持。能读取哪些控件取决于应用本身。
+### 中文升级说明
 
-Windows 用户先关闭旧版控制面板，再打开新版安装包。升级后重启客户端，新建对话确认版本。用完请点「立即暂停」。关闭面板不会暂停授权。Mac 版提供源码，安装步骤见上方中文说明。
+MacDesk 更名为 **DeskOar**，原有工具名称保持不变。Windows 用户关闭旧面板后，打开新安装包，按提示升级、自检，再重启 Codex。用完请点「立即暂停」。旧版安装目录保留，方便识别旧版本和管理权限。
 
-Keep sensitive windows closed. An AI client can send tool results to its provider. A dispatched action still needs verification.
+Mac 用户请先编译新版，再按中文说明将旧服务换为 `deskoar`。请勿同时启用两个版本。

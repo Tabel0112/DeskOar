@@ -11,19 +11,19 @@ root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('mono',type=Path)
 parser.add_argument('exe',type=Path)
-parser.add_argument('legacy_folder',type=Path,nargs='?',help='Optional folder with all 12 trusted legacy installers')
+parser.add_argument('legacy_folder',type=Path,nargs='?',help='Optional folder with all 13 trusted legacy installers')
 parser.add_argument('--codex',action='store_true',help='Check the new installation with an ephemeral Codex host')
 args=parser.parse_args()
 mono,exe=args.mono.resolve(),args.exe.resolve()
 packages=args.legacy_folder
-version='0.7.0'
-legacy=['0.6.0','0.3.1','0.3.0','0.2.0','0.1.7','0.1.6','0.1.5','0.1.4','0.1.3','0.1.2','0.1.1','0.1.0']
+version='0.7.1'
+legacy=['0.7.0','0.6.0','0.3.1','0.3.0','0.2.0','0.1.7','0.1.6','0.1.5','0.1.4','0.1.3','0.1.2','0.1.1','0.1.0']
 os.environ['PATH']=str(mono.parent)+os.pathsep+os.environ['PATH']
 def check(old,base):
     data=base/'本机'
     alternate=base/'重定向'
     home=data/'Programs/MacDesk'
-    current=home/f'MacDesk-{version}.exe'
+    current=home/f'DeskOar-{version}.exe'
     permit=home/f'desktop-{version}.permit'
     config=base/'config/config.toml'
     os.environ.update(HOME=str(base),XDG_DATA_HOME=str(data),CODEX_HOME=str(config.parent))
@@ -47,7 +47,7 @@ def check(old,base):
             assert c.call('desk_resume')['paused']
             c.call('desk_apps','PAUSED')
             c.call('desk_open_url','PAUSED',url='https://example.invalid/')
-            if s['version'] in ('0.2.0','0.3.0','0.3.1','0.6.0',version):
+            if s['version'] in ('0.2.0','0.3.0','0.3.1','0.6.0','0.7.0',version):
                 c.call('desk_search','PAUSED',query='notes',window='w')
                 c.call('desk_search','PAUSED',query='笔记',snapshot='old',field='field',button='button')
             return s
@@ -57,7 +57,7 @@ def check(old,base):
             prior=home/('MacDesk-'+old+'.exe' if old>='0.1.3' else 'MacDesk.exe')
             previous=home/('desktop-'+old+'.permit' if old>='0.1.3' else 'desktop.permit')
             shutil.copyfile(packages/('MacDesk-Windows-'+old+'-Setup.exe'),prior)
-            tag={'0.1.5':'v5','0.1.6':'v6','0.1.7':'v7','0.2.0':'v20','0.3.0':'v30','0.3.1':'v31','0.6.0':'v60'}.get(old)
+            tag={'0.1.5':'v5','0.1.6':'v6','0.1.7':'v7','0.2.0':'v20','0.3.0':'v30','0.3.1':'v31','0.6.0':'v60','0.7.0':'v70'}.get(old)
             prefix=tag+'|'+pwd.getpwuid(os.getuid()).pw_name+'|'+str(previous)+'|' if tag else ''
             old_permit=prefix+str(621355968000000000+int((time.time()+1800)*10000000))
             previous.write_text(old_permit)
@@ -75,12 +75,15 @@ def check(old,base):
             retained=start(prior)
             assert not retained.call('status')['paused']
             panel('upgrade')
-            assert not previous.exists() and config.read_text()==content.replace(str(prior),str(current))
+            expected=content.replace(str(prior),str(current)).replace('MacDesk Windows (managed)','DeskOar Windows (managed)').replace('[mcp_servers.macdesk]','[mcp_servers.deskoar]')
+            assert not previous.exists() and config.read_text()==expected
             blocked(c)
             blocked(retained)
         else:
             panel('install')
-        m=tomllib.loads(config.read_text())['mcp_servers']['macdesk']
+        servers=tomllib.loads(config.read_text())['mcp_servers']
+        assert set(servers)=={'deskoar'}
+        m=servers['deskoar']
         assert Path(m['command'])==current and m['args']==['--mcp']
         first=start(current)
         second=start(current,alternate)
@@ -133,5 +136,5 @@ def check(old,base):
         for s in (first,second): blocked(s)
         print('PASS',old or 'fresh',f'-> {version}, 17 tools, child probe, same + redirected profiles, scoped stop/resume, global pause, timed re-enable')
 for old in [None]+(legacy if packages else []):
-    with tempfile.TemporaryDirectory(prefix='macdesk70-test-',dir=root/'build') as td:
+    with tempfile.TemporaryDirectory(prefix='deskoar71-test-',dir=root/'build') as td:
         check(old,Path(td)/"测试 Demo's")

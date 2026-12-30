@@ -7,7 +7,7 @@ using System.Windows.Automation;
 using Element = System.Windows.Automation.AutomationElement;
 using Map = System.Collections.Generic.Dictionary<string, object>;
 
-namespace MacDesk
+namespace DeskOar
 {
     internal sealed partial class WindowsDesktop
     {

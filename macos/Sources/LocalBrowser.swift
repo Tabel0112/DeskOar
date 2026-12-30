@@ -71,7 +71,7 @@ final class LocalBrowser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
         """#
         let compiled: WKContentRuleList = try await bounded { finish in
             WKContentRuleListStore.default().compileContentRuleList(
-                forIdentifier: "MacDesk.LocalOnly.v1", encodedContentRuleList: source
+                forIdentifier: "DeskOar.LocalOnly.v1", encodedContentRuleList: source
             ) { rules, error in
                 if let rules { finish(.success(rules)) }
                 else { finish(.failure(error ?? NativeError("Failed to install local browser rules."))) }
@@ -118,7 +118,7 @@ final class LocalBrowser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
             w.center()
             window = w
         }
-        window?.title = "MacDesk · Local · " + page
+        window?.title = "DeskOar · Local · " + page
         window?.contentView = web
         window?.makeKeyAndOrderFront(nil)
         history = pages
@@ -219,7 +219,7 @@ final class LocalBrowser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUI
     // Keep actual node references in an isolated script world. Never interpolate
     // a caller's ID or text into JavaScript, selectors, or HTML.
     private static let interact = #"""
-    const ids = globalThis.macDeskIDs ??= new Map();
+    const ids = globalThis.deskOarIDs ??= new Map();
     const selector = 'button,a[href],textarea,select,input:not([type=hidden],[type=password],[type=file])';
     const visible = el => el.isConnected && el.matches(selector) && el.getClientRects().length &&
         getComputedStyle(el).visibility === 'visible';

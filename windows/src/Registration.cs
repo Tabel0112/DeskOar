@@ -3,16 +3,23 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace MacDesk
+namespace DeskOar
 {
     // Only our marked block may change. Never rewrite unrelated TOML via a serializer.
     internal sealed class Registration
     {
         static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
-        const string Begin = "# >>> MacDesk Windows (managed)";
-        const string End = "# <<< MacDesk Windows (managed)";
+        readonly string Begin, End, Server;
         public readonly string Config, Exe;
-        public Registration(string file, string installedExe) { Config = file; Exe = installedExe; }
+        public Registration(string file, string installedExe, bool legacy=false)
+        {
+            Config = file;
+            Exe = installedExe;
+            string label = legacy ? "MacDesk Windows (managed)" : "DeskOar Windows (managed)";
+            Begin = "# >>> " + label;
+            End = "# <<< " + label;
+            Server = legacy ? "[mcp_servers.macdesk]" : "[mcp_servers.deskoar]";
+        }
 
         string Command()
         {
@@ -20,11 +27,23 @@ namespace MacDesk
             string path = Exe.Replace("\\", "\\\\").Replace("\"", "\\\"");
             return "command = \""+path+"\"";
         }
-        public string Block() => Begin + "\r\n[mcp_servers.macdesk]\r\n" + Command() +
+        public string Block() => Begin + "\r\n" + Server + "\r\n" + Command() +
                    "\r\nargs = [\"--mcp\"]\r\nstartup_timeout_sec = 30\r\n" + End + "\r\n";
 
         static InvalidDataException Conflict() => new InvalidDataException(
-            "检测到已有或改过的 MacDesk 配置。为保留原设置，已停止。请在 ChatGPT 的 MCP 服务器设置里检查 macdesk。");
+            "检测到已有或改过的配置。为保留原设置，已停止。请检查 MCP 服务器 deskoar 和旧版 macdesk。");
+
+        static void CheckConflicts(string other)
+        {
+            // Neither server name can appear outside the single validated block.
+            string plain = other.Replace("\"","").Replace("'","").Replace("\ufeff","");
+            // TOML basic quoted keys can spell ASCII letters using Unicode escapes.
+            plain = Regex.Replace(plain, @"\\(?:u00|U000000)([0-7][0-9a-fA-F])",
+                match => ((char)Convert.ToInt32(match.Groups[1].Value,16)).ToString());
+            if (other.Contains("MacDesk Windows (managed)") || other.Contains("DeskOar Windows (managed)") ||
+                Regex.IsMatch(plain, @"(?im)^\s*(?:\[{1,2}\s*)?mcp_servers\s*(?:=|\.\s*(?:macdesk|deskoar)\s*[.\]=])|^\s*(?:macdesk|deskoar)\s*[.=]"))
+                throw Conflict();
+        }
 
         // Keep an edited integer timeout verbatim. All other lines, especially
         // the executable and arguments, must still match this managed block.
@@ -62,8 +81,8 @@ namespace MacDesk
                 if (start > 0 && original[start-1] != '\n' && original[start-1] != '\ufeff') throw Conflict();
                 string found = MatchBlock(original,start);
                 string rest = original.Substring(start + found.Length);
-                if (rest.Contains(Begin) || rest.Contains(End) ||
-                    !Regex.IsMatch(rest, @"\A(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*\s*(?:\[|(?:#[^\r\n]*)?\z)")) throw Conflict();
+                CheckConflicts(original.Substring(0,start)+rest);
+                if (!Regex.IsMatch(rest, @"\A(?:[ \t]*(?:#[^\r\n]*)?\r?\n)*\s*(?:\[|(?:#[^\r\n]*)?\z)")) throw Conflict();
                 if (install) return original;
                 // We always inserted one separator line, even if config already ended in LF.
                 int sep = start >= 2 && original.Substring(start-2,2) == "\r\n" ? 2 :
@@ -73,8 +92,7 @@ namespace MacDesk
             }
             if (original.Contains(End)) throw Conflict();
             if (!install) return original;
-            string plain = original.Replace("\"","").Replace("'","").Replace("\ufeff","");
-            if (Regex.IsMatch(plain, @"(?im)^\s*(?:\[\s*)?mcp_servers\s*(?:=|\.\s*macdesk\b)|^\s*macdesk\s*=")) throw Conflict();
+            CheckConflicts(original);
             return original + "\r\n" + block;
         }
 
@@ -87,13 +105,16 @@ namespace MacDesk
 
         string SwitchCommand(string original, string legacyExe)
         {
-            var legacy = new Registration(Config, legacyExe);
+            var legacy = new Registration(Config, legacyExe, legacy:true);
             string rest = legacy.Edit(original,false);
             if (rest == original) throw Conflict();
-            Edit(rest,true); // Also reject a second server outside the managed block.
-            int start=original.IndexOf(Begin,StringComparison.Ordinal);
+            int start=original.IndexOf(legacy.Begin,StringComparison.Ordinal);
             string before=legacy.MatchBlock(original,start);
-            string after=before.Replace(legacy.Command(),Command());
+            // Rebuild only the verified header and command. A user directory may
+            // itself contain the old product name or even a TOML table name.
+            string newline=before.Contains("\r\n") ? "\r\n" : "\n";
+            string tail=before.Substring(before.IndexOf(newline+"args = ",StringComparison.Ordinal));
+            string after=Begin+newline+Server+newline+Command()+tail.Replace(legacy.End,End);
             return original.Substring(0,start)+after+original.Substring(start+before.Length);
         }
 
@@ -101,7 +122,8 @@ namespace MacDesk
         {
             if (!File.Exists(Config) || (File.GetAttributes(Config)&FileAttributes.ReparsePoint) != 0) return false;
             var original = Utf8.GetString(File.ReadAllBytes(Config));
-            if (!original.Contains(Begin) || !original.Contains(new Registration(Config,legacyExe).Command())) return false;
+            var legacy = new Registration(Config,legacyExe,legacy:true);
+            if (!original.Contains(legacy.Begin) || !original.Contains(legacy.Command())) return false;
             try { return SwitchCommand(original,legacyExe) != original; }
             catch (InvalidDataException) { return false; }
         }
@@ -123,7 +145,7 @@ namespace MacDesk
             string initial = old == null ? "" : Utf8.GetString(old);
             string next = transform(initial);
             if (initial == next) return;
-            var tmp = Config + ".macdesk-" + Guid.NewGuid().ToString("N") + ".tmp";
+            var tmp = Config + ".deskoar-" + Guid.NewGuid().ToString("N") + ".tmp";
             bool created=false;
             try {
                 using (var file = new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {

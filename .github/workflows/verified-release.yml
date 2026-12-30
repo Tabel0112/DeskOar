@@ -58,7 +58,7 @@ jobs:
           gh api "$api/artifacts/$id/zip" > package.zip
           digest=$(jq -er .digest <<< "$artifact")
           echo "${digest#sha256:}  package.zip" | sha256sum -c -
-          name="MacDesk-Windows-${tag#v}-Setup.exe"
+          name="DeskOar-Windows-${tag#v}-Setup.exe"
           unzip -p package.zip "$name" > "$name"
           hash=$(jq -er .sha256 "$manifest")
           [[ "$hash" =~ ^[a-f0-9]{64}$ ]]
@@ -66,4 +66,4 @@ jobs:
           unzip -p package.zip SHA256SUMS.txt | tr -d '\r' | cmp - SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           git show "$sha:docs/release.md" > notes.md
-          gh release create "$tag" --verify-tag --title "MacDesk $tag" --notes-file notes.md "$name" SHA256SUMS.txt
+          gh release create "$tag" --verify-tag --title "DeskOar $tag" --notes-file notes.md "$name" SHA256SUMS.txt

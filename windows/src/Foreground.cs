@@ -1,7 +1,7 @@
 using System;
 using System.Threading;
 
-namespace MacDesk
+namespace DeskOar
 {
     // Windows can refuse foreground activation, even for a valid window.
     // Only observing the exact intended window in front counts as success.

@@ -100,7 +100,7 @@ def run(client, screenshots=None):
     assert control(inspect(),"同行人")["value"] == ""
     assert call("web_close")["closed"]
     print("PASS back, stale IDs, blocked links, close and fresh session")
-    print("PASS", "Codex → MacDesk → WKWebView" if client.codex else "stdio → WKWebView")
+    print("PASS", "Codex → DeskOar → WKWebView" if client.codex else "stdio → WKWebView")
 
 
 if __name__ == "__main__":

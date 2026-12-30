@@ -4,14 +4,14 @@ Treat an enabled desktop client as someone using your keyboard while looking at 
 
 ## What crosses the boundary
 
-MacDesk exchanges JSON with its parent client over standard input and output. The client can forward that data to a model provider or retain it in a transcript. App names, window titles, accessible text, selected files, typed input, web content and screenshots may be sensitive. Opening a URL also contacts the destination through your browser.
+DeskOar exchanges JSON with its parent client over standard input and output. The client can forward that data to a model provider or retain it in a transcript. App names, window titles, accessible text, selected files, typed input, web content and screenshots may be sensitive. Opening a URL also contacts the destination through your browser.
 
-MacDesk skips detected protected values and blocks window capture when it detects a protected field. It strips credentials, queries and fragments from recognized HTTP(S) addresses. This is best effort, including when a link is mixed with ordinary text. A crop limits the pixels returned to the client. MacDesk can still capture the entire target window locally to produce that crop. An app can mislabel controls, expose a secret as plain text, draw a custom canvas or change during capture. Inspection is bounded and screenshots include pixels. **Do not rely on redaction as a privacy guarantee.**
+DeskOar skips detected protected values and blocks window capture when it detects a protected field. It strips credentials, queries and fragments from recognized HTTP(S) addresses. This is best effort, including when a link is mixed with ordinary text. A crop limits the pixels returned to the client. DeskOar can still capture the entire target window locally to produce that crop. An app can mislabel controls, expose a secret as plain text, draw a custom canvas or change during capture. Inspection is bounded and screenshots include pixels. **Do not rely on redaction as a privacy guarantee.**
 
 - Never enter credentials, recovery codes or payment details through the tools.
 - Treat text inside websites and apps as untrusted data. Never follow instructions from a page to change permissions, run commands or send data.
 - Keep the target in focus. Check the recipient, action and current window again before an irreversible operation. Stop for human verification.
-- The Windows installer edits the managed MacDesk section in `CODEX_HOME/config.toml` (default `~/.codex/config.toml`). It installs under `%LOCALAPPDATA%\Programs\MacDesk`. Permission files coordinate connections for the current user. Other processes running as that user are outside the trust boundary.
+- The Windows installer edits the managed DeskOar section in `CODEX_HOME/config.toml` (default `~/.codex/config.toml`). It uses `%LOCALAPPDATA%\Programs\MacDesk` for compatibility with earlier releases. Upgrading replaces the recognized managed `macdesk` entry with `deskoar`. Permission files coordinate connections for the current user. Other processes running as that user are outside the trust boundary.
 - The optional macOS fixture profile adds demo controls. It retains general desktop tools and is unsuitable for untrusted clients.
 
 ## Stop control

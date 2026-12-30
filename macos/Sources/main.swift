@@ -2,7 +2,7 @@ import AppKit
 
 let fixtures = CommandLine.arguments.dropFirst().elementsEqual(["--fixtures"])
 guard fixtures || CommandLine.arguments.count == 1 else {
-    FileHandle.standardError.write(Data("Usage: macdesk [--fixtures]\n".utf8))
+    FileHandle.standardError.write(Data("Usage: deskoar [--fixtures]\n".utf8))
     exit(2)
 }
 
@@ -27,7 +27,7 @@ Task { @MainActor in
         }
         if name == "list_windows", var windows = result["windows"] as? [[String:String]] {
             if let page = browser.currentPage {
-                windows.append(["target":"web", "title":"MacDesk · Local · " + page])
+                windows.append(["target":"web", "title":"DeskOar · Local · " + page])
             }
             result["windows"] = windows
         }

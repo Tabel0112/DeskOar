@@ -41,9 +41,9 @@ destination.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=destination) as tmp:
     generated = Path(tmp) / "LocalPages.swift"
     generated.write_text(swift, encoding="utf-8")
-    cache = Path(tempfile.gettempdir()) / f"macdesk-modules-{os.getuid()}"
-    binary = Path(tmp) / "macdesk"
+    cache = Path(tempfile.gettempdir()) / f"deskoar-modules-{os.getuid()}"
+    binary = Path(tmp) / "deskoar"
     subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-O", "-module-cache-path", str(cache),
                     *sorted((root / "Sources").glob("*.swift")), generated, "-o", binary], check=True)
-    binary.replace(destination / "macdesk")
-print("Built MacDesk with", ", ".join(pages))
+    binary.replace(destination / "deskoar")
+print("Built DeskOar with", ", ".join(pages))

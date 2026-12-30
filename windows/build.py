@@ -9,7 +9,7 @@ out=root/'build'
 out.mkdir(exist_ok=True)
 mode=sys.argv[1] if len(sys.argv)>1 else 'setup'
 common=['mscorlib','System','System.Core','System.Web.Extensions','System.Web','System.Xml','System.Runtime.Serialization','System.Drawing','System.Windows.Forms','WindowsBase','UIAutomationClient','UIAutomationTypes']
-args+=['-noconfig','-nostdlib+','-langversion:7.3','-nologo','-warn:4','-deterministic+','-optimize+','-platform:anycpu','-codepage:65001','-utf8output','-pathmap:'+str(root)+'=MacDesk']
+args+=['-noconfig','-nostdlib+','-langversion:7.3','-nologo','-warn:4','-deterministic+','-optimize+','-platform:anycpu','-codepage:65001','-utf8output','-pathmap:'+str(root)+'=DeskOar']
 args+=['-r:'+str(refs/(r+'.dll')) for r in common]
 if mode=='fake':
     args+=['-out:build/Fake.exe','src/Protocol.cs','tests/FakeDesktop.cs']
@@ -26,7 +26,7 @@ elif mode=='release-test':
 elif mode=='search-test':
     args+=['-out:build/SearchTests.exe','src/Protocol.cs','src/SearchPolicy.cs','tests/SearchTests.cs']
 elif mode=='setup':
-    args+=['-target:winexe','-out:build/MacDesk-Setup.exe','-win32manifest:app.manifest','-win32icon:MacDesk.ico']
+    args+=['-target:winexe','-out:build/DeskOar-Setup.exe','-win32manifest:app.manifest','-win32icon:DeskOar.ico']
     args+=sorted(str(f) for f in Path('src').glob('*.cs'))
 else:
     sys.exit('Expected setup, config, focus-test, install-test, panel-test, search-test, release-test or fake')

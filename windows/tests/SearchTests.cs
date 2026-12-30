@@ -1,6 +1,6 @@
 using System;
 using System.Threading;
-using MacDesk;
+using DeskOar;
 
 class SearchTests
 {
