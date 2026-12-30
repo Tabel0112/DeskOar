@@ -80,7 +80,7 @@ def visit(stack, client, browser, paths):
     folder = stack.enter_context(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
     proc = subprocess.Popen([exe, "--user-data-dir=" + folder, "--no-first-run", "--disable-sync",
                              "--no-default-browser-check", "--disable-background-networking",
-                             "--window-size=860,680", *paths], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             "--window-size=1150,860" if paths[0].endswith("/catalog") else "--window-size=860,680", *paths], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     def stop():
         proc.terminate()
         proc.wait(timeout=8)
@@ -102,7 +102,7 @@ def catalog(c, window, url):
         return dict(snapshot=view["snapshot"], id=matches[0]["id"], action="press")
 
     def observe(tool, marker, mode="full", **args):
-        result = c.call(tool, after=mode, waitFor=marker, waitMs=4000, **args)
+        result = c.call(tool, after=mode, waitFor=marker, waitMs=3000, **args)
         assert result.get("matched"), str(result)[:650]
         return result["view"]
 

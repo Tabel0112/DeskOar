@@ -46,11 +46,26 @@ async function deskOar(args) {
     const inert = e => e.matches(':disabled,[aria-disabled=true i]') || e.readOnly;
     const boxVisible = (r, clip) => r.width > 0 && r.height > 0 && r.right > clip.left &&
       r.left < clip.right && r.bottom > clip.top && r.top < clip.bottom;
+    function exposed(e) {
+      if (!e || e.closest(blocked)) return false;
+      for (let n=e;n;n=n.parentElement) {
+        const css=getComputedStyle(n);
+        if (css.display==='none' || css.visibility!=='visible' || css.contentVisibility==='hidden' ||
+            +css.opacity===0 || css.webkitTextSecurity && css.webkitTextSecurity!=='none') return false;
+      }
+      return true;
+    }
+    function choice(o) {
+      if (!o || !exposed(o) || o.matches(':disabled,[aria-disabled=true i]')) return '';
+      // Only list exact, round-trippable labels. Never publish option values.
+      const text=clean(o.label);
+      return text===o.label.trim().replace(/\s+/gu,' ') ? text : '';
+    }
     function label(e) {
       const labelled = (e.getAttribute('aria-labelledby')||'').split(/\s+/).slice(0,4)
-        .map(key=>document.getElementById(key)).filter(n=>n && !n.closest(blocked) && !n.matches(fields));
+        .map(key=>document.getElementById(key)).filter(n=>exposed(n) && !n.matches(fields));
       const text = e.getAttribute('aria-label') || labelled.map(plain).join(' ') ||
-        (e.labels && Array.from(e.labels).slice(0,3).map(plain).join(' ')) ||
+        (e.labels && Array.from(e.labels).slice(0,3).filter(exposed).map(plain).join(' ')) ||
         (e.matches('img') ? e.alt : e.matches('input[type=submit],input[type=button]') ? e.value :
           e.matches(fields) ? e.placeholder : plain(e)) || e.title;
       return clean(text);
@@ -61,7 +76,7 @@ async function deskOar(args) {
       function collect(e, depth) {
         if (++count > 128 || depth > 16 || e.matches(blocked+','+fields+',option')) return;
         const css = getComputedStyle(e);
-        if (css.display==='none' || css.visibility!=='visible' || +css.opacity===0 ||
+        if (css.display==='none' || css.visibility!=='visible' || css.contentVisibility==='hidden' || +css.opacity===0 ||
             css.webkitTextSecurity && css.webkitTextSecurity!=='none') return;
         for (let n=e.firstChild;n && text.length<512 && count<128;n=n.nextSibling) {
           if (n.nodeType===3) { text+=' '+n.data.slice(0,512); count++; }
@@ -82,7 +97,8 @@ async function deskOar(args) {
     function identity(e) {
       const f = e.form;
       return [label(e),e.type,e.name,e.href,e.getAttribute('role'),e.getAttribute('formaction'),
-        f?.getAttribute('action'),f?.getAttribute('method'),f?.target,e.target,e.checked,
+        f?.action,f?.method,f?.target,f?.enctype,e.target,e.checked,e.value && !isField(e) ? e.value : '',
+        e.formAction,e.formMethod,e.formTarget,e.formEnctype,e.formNoValidate,e.multiple,
         e.getAttribute('aria-checked'),e.getAttribute('aria-selected')];
     }
     function scan() {
@@ -97,10 +113,16 @@ async function deskOar(args) {
           row.id=String(items.length+1);
           row.actions=acts;
           const prior=e.matches(fields) ? e.value : undefined;
-          nodes.set(row.id,{e,prior,form:e.form,signature:JSON.stringify(identity(e)),acts});
+          const node={e,prior,form:e.form,group:e.closest('[role=search]'),signature:JSON.stringify(identity(e)),acts};
+          nodes.set(row.id,node);
           if (e.matches('select')) {
-            row.selected=clean(e.selectedOptions[0]?.label);
-            row.options=Array.from(e.options).slice(0,20).map(o=>clean(o.label).slice(0,60));
+            row.selected=choice(e.selectedOptions[0]);
+            node.choices=[];
+            for (let i=0;i<Math.min(e.options.length,20);i++) {
+              const o=e.options[i], text=choice(o);
+              if (text) node.choices.push({o,text,value:o.value});
+            }
+            row.options=node.choices.map(c=>c.text);
           }
           if (e.matches('input[type=checkbox],input[type=radio]')) row.checked=e.checked;
         }
@@ -124,7 +146,7 @@ async function deskOar(args) {
             e.matches('tr,[role=row]')?'row':e.matches('h1,h2,h3,h4,h5,h6,[role=heading]')?'heading':null;
           if (kind) {
             add(kind,label(e),e,acts);
-            if (kind!=='row') return;
+            if (kind!=='row' && kind!=='heading') return;
             skipText=true;
           } else if (e!==document.body && e!==document.documentElement &&
               /auto|scroll/.test(css.overflowY) && e.scrollHeight>e.clientHeight)
@@ -183,15 +205,21 @@ async function deskOar(args) {
       } else if (op==='click') {
         if (!actions(e).includes('click')) changed();
         dirty=true;
+        const link=e.matches('a[href]');
         e.click();
+        if (link) return {ok:true,origin:location.origin,linkDispatched:true,outcome:'dispatched'};
       } else if (op==='select') {
-        const candidates=Array.from(e.options).filter(o=>o.label.trim()===args.text && !o.matches(':disabled'));
-        if (candidates.length!==1) unavailable();
+        const candidates=node.choices.filter(c=>c.text===args.text);
+        if (candidates.length!==1 || e.options.length>5000) unavailable();
+        const {o,text,value}=candidates[0];
+        const valid=()=>o.closest('select')===e && o.value===value && choice(o)===text &&
+          Array.from(e.options).filter(n=>clean(n.label)===text && choice(n)===text).length===1;
+        if (!actions(e).includes('select') || !valid()) changed();
         dirty=true;
-        e.selectedIndex=candidates[0].index;
+        e.selectedIndex=o.index;
         e.dispatchEvent(new Event('input',{bubbles:true}));
         verify(e);
-        if (e.selectedOptions[0]!==candidates[0]) changed();
+        if (e.selectedOptions[0]!==o || !valid()) changed();
         e.dispatchEvent(new Event('change',{bubbles:true}));
       } else if (op==='fill' || op==='search') {
         const value=op==='fill'?args.text:args.query;
@@ -201,15 +229,21 @@ async function deskOar(args) {
         const form=e.form;
         function submitter() {
           if (submit==='live') return null;
-          if (!form || form.querySelector('input[type=password]') || new URL(form.action,href).origin!==location.origin)
-            unavailable();
-          const controls=Array.from(form.elements);
+          const group=form || e.closest('[role=search]');
+          if (!group || (!form && node.group!==group) || group.querySelector('input[type=password]') ||
+              (form && (typeof form.action!=='string' || new URL(form.action,href).origin!==location.origin)) ||
+              (!form && (submit!=='button' || group.querySelector('form')))) unavailable();
+          const controls=Array.from(form ? form.elements : group.querySelectorAll('input,textarea,button'));
           const buttons=controls.filter(b=>b.matches('button,input[type=submit],input[type=button]'));
           const options=buttons.filter(b=>/^(search|find|submit search|搜索|查找|搜索一下|搜一下|开始搜索)$/i.test(label(b)));
           const b=options[0];
           if (options.length>1 || (!b && submit==='button') || (submit==='enter' && buttons.length!==options.length) ||
               controls.some(n=>n!==e && (isField(n)||n.matches('input[type=password]')))) unavailable();
           if (b) {
+            const seen=Array.from(before.nodes.values()).find(n=>n.e===b);
+            if (!seen || seen.form!==form || b.form!==form || !seen.acts.includes('click') ||
+                JSON.stringify(identity(b))!==seen.signature || b.type==='reset' ||
+                (!form && seen.group!==group)) changed();
             verify(b);
             if (b.hasAttribute('formaction') && new URL(b.formAction,href).origin!==location.origin) unavailable();
           }

@@ -70,7 +70,11 @@ final class Transport: @unchecked Sendable {
         stream.finish()
     }
 
-    @MainActor func run(_ server: MCPServer) async {
+    @MainActor func run(_ server: MCPServer) async -> Bool {
+        // The client may close its response pipe while our browser is alive.
+        // Receive EPIPE instead of a process-wide SIGPIPE so shutdown can run.
+        let output = FileHandle.standardOutput
+        _ = fcntl(output.fileDescriptor, F_SETNOSIGPIPE, 1)
         let requests = AsyncStream<Request>(bufferingPolicy:.bufferingOldest(128)) { stream in
             DispatchQueue(label:"deskoar.input").async { self.read(stream) }
         }
@@ -92,8 +96,12 @@ final class Transport: @unchecked Sendable {
             do {
                 var bytes = try JSONSerialization.data(withJSONObject: response, options: .withoutEscapingSlashes)
                 bytes.append(10)
-                try FileHandle.standardOutput.write(contentsOf: bytes)
-            } catch { exit(1) }
+                try output.write(contentsOf: bytes)
+            } catch {
+                cancel()
+                return false
+            }
         }
+        return true
     }
 }

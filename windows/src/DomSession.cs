@@ -50,27 +50,17 @@ namespace DeskOar
             try {
                 cancel.ThrowIfCancellationRequested();
                 check();
-                string op=(string)args["op"];
-                if (op=="close") {
-                    Close();
-                    return new Map { ["closed"]=true };
-                }
-                if (pipe!=null && !pipe.Running) Close();
-                if (op=="open") return Open(args);
-                if (pipe==null) throw new DeskError("NO_SESSION","Open an isolated browser tab first.");
-                var pages=Pages();
-                if (op=="tabs") return new Map { ["tabs"]=pages.Select(Tab).ToArray(),["outcome"]="verified" };
-                string tab=(string)args["tab"];
-                if (!pages.Any(p=>Text(p,"targetId")==tab))
-                    throw new DeskError("STALE_TAB","List tabs again.");
-                if (op=="switch") {
-                    Command("Target.activateTarget",new Map { ["targetId"]=tab },write:true);
-                    return new Map { ["tab"]=tab };
-                }
-                return Page(args,op,tab);
+                var result=Execute(args);
+                // Keep the final gate inside the same dispatch accounting as
+                // follow-up commands. Revocation cannot undo a sent action.
+                check();
+                return result;
             } catch (OperationCanceledException) { Close(); throw; }
               catch (DeskError e) {
-                if (e.Code=="PAUSED") Close();
+                if (e.Code=="PAUSED") {
+                    Close();
+                    if (dispatched) throw new DeskError("PAUSED","Permission changed after dispatch. Check the result before retrying.","unknown");
+                }
                 throw;
             } catch {
                 Close();
@@ -82,13 +72,45 @@ namespace DeskOar
             }
         }
 
+        Map Execute(Map args)
+        {
+            string op=(string)args["op"];
+            if (op=="close") {
+                dispatched=true;
+                Close();
+                return new Map { ["closed"]=true };
+            }
+            if (pipe!=null && !pipe.Running) Close();
+            if (op=="open") return Open(args);
+            if (pipe==null) throw new DeskError("NO_SESSION","Open an isolated browser tab first.");
+            var pages=Pages();
+            if (op=="tabs") return new Map { ["tabs"]=pages.Select(Tab).ToArray(),["outcome"]="verified" };
+            string tab=(string)args["tab"];
+            if (!pages.Any(p=>Text(p,"targetId")==tab))
+                throw new DeskError("STALE_TAB","List tabs again.");
+            if (op=="switch") {
+                Command("Target.activateTarget",new Map { ["targetId"]=tab },write:true);
+                return new Map { ["tab"]=tab };
+            }
+            return Page(args,op,tab);
+        }
+
         Map Command(string method,Map parameters=null,string session=null,bool write=false)
         {
             int remaining=20000-(int)clock.ElapsedMilliseconds;
             if (remaining<=0) throw new TimeoutException();
-            check();
-            if (write) dispatched=true;
-            var response=pipe.Command(method,parameters,session,cancel,check,remaining);
+            var permission=check;
+            bool attempted=false;
+            Map response;
+            try {
+                response=pipe.Command(method,parameters,session,cancel,()=>{
+                    permission();
+                    attempted=true;
+                },remaining);
+            } finally {
+                // Do not mark a write when the pipe's final gate refused it.
+                if (write && attempted) dispatched=true;
+            }
             if (response.ContainsKey("error")) {
                 if (dispatched) throw Unknown();
                 throw new DeskError("CDP_ERROR","The browser could not complete the request. List tabs and read again.");
@@ -109,7 +131,15 @@ namespace DeskOar
         {
             string url=Text(p,"url"),title=Text(p,"title") ?? "";
             if (title==url) title=Protocol.SearchOrigin(url) ?? "";
-            else title=Regex.Replace(title,@"https?://\S+","[url]",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            else title=Regex.Replace(title,@"\S+",m=>{
+                string token=m.Value;
+                int suffix=token.IndexOfAny(new[]{'?','#'});
+                if (token.Contains("://")) return "[url]";
+                if (suffix<=0) return token;
+                string host=token.Substring(0,suffix);
+                return host.Contains(".") || host.Contains(":") || host.IndexOf("localhost",StringComparison.OrdinalIgnoreCase)>=0
+                    ? "[url]" : token;
+            });
             if (title.Length>200) title=title.Substring(0,char.IsHighSurrogate(title[199]) ? 199 : 200);
             return new Map { ["tab"]=p["targetId"],["title"]=title,["origin"]=Protocol.SearchOrigin(url) };
         }
@@ -196,6 +226,7 @@ namespace DeskOar
                 // validates the live document and consumes the snapshot in JS.
                 var evaluated=Command("Runtime.evaluate",new Map {
                     ["contextId"]=world["executionContextId"],["returnByValue"]=true,["awaitPromise"]=true,
+                    ["userGesture"]=op=="click",
                     ["expression"]="("+Script.Value+"\n)("+Json.Encode(input)+")"
                 },session,op!="read" && !history);
                 if (evaluated.ContainsKey("exceptionDetails") ||

@@ -27,12 +27,15 @@ namespace DeskOar
             long now=clock.ElapsedMilliseconds;
             long cost=now-started;
             long interval=Math.Min(400,80+80*pass);
-            int delay=(int)Math.Max(0,interval-cost);
-            long allowance=Math.Max(65,cost);
-            if (now+delay+allowance>=budget) return false;
+            // Use the tail of a short wait for one last scan even when a
+            // full polling interval would overshoot it. The 65 ms floor
+            // allows for timer jitter on cheap inspections.
+            long available=budget-now-Math.Max(65,cost);
+            if (available<=0) return false;
+            int delay=(int)Math.Min(available,Math.Max(0,interval-cost));
             if (delay>0) cancel.WaitHandle.WaitOne(delay);
             cancel.ThrowIfCancellationRequested();
-            return clock.ElapsedMilliseconds+allowance<budget;
+            return clock.ElapsedMilliseconds+cost<=budget;
         }
 
         // Retry reads only. waitMs bounds polling, not an individual synchronous UIA request.

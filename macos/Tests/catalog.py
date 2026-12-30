@@ -42,7 +42,7 @@ def measure(c, chrome, url, individual):
     window = candidates[0]['id']
     # A startup window can have the final title before Chrome exposes its actions.
     c.call('desk_focus', window=window)
-    time.sleep(.7)
+    time.sleep(2.4)
     responses = []
 
     def call(tool, **args):

@@ -165,10 +165,7 @@ namespace DeskOar
                             "snapshotSeconds",120,"screenCapture","PrintWindow","input","SendInput");
                     case "desk_dom":
                         latest = null;
-                        CheckPermission(cancel);
-                        var page = dom.Call(args, cancel, () => CheckPermission(cancel));
-                        CheckPermission(cancel);
-                        return page;
+                        return dom.Call(args, cancel, () => CheckPermission(cancel));
                     case "desk_apps": return ListWindows(null, cancel);
                     case "desk_open_app": case "desk_open_url":
                         latest = null;

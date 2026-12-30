@@ -1,5 +1,21 @@
 import Foundation
 
+// Chromium can use a URL as the title, or a page may embed one in other
+// text. Redact whole tokens before truncation so partial URLs cannot escape.
+private func tabTitle(_ title: String, url: String, origin: String?) -> String {
+    if title == url { return origin ?? "" }
+    var result = ""
+    for word in title.split(whereSeparator: { $0.isWhitespace }) {
+        let host = word.prefix { $0 != "?" && $0 != "#" }
+        let address = word.contains("://") || (host.endIndex != word.endIndex &&
+            (host.contains(".") || host.contains(":") || host.lowercased().contains("localhost")))
+        if !result.isEmpty { result.append(" ") }
+        result += address ? "[url]" : String(word.unicodeScalars.prefix(200))
+        if result.unicodeScalars.count >= 200 { break }
+    }
+    return String(result.unicodeScalars.prefix(200))
+}
+
 @MainActor
 final class DomSession {
     private let worker = DomWorker()
@@ -57,8 +73,7 @@ private final class DomWorker: @unchecked Sendable {
                     let url = page["url"] as? String ?? ""
                     let origin = DesktopView.origin(url)
                     let title = page["title"] as? String ?? ""
-                    let display = title == url ? (origin ?? "") : title
-                    return ["tab":page["targetId"]!, "title":String(display.unicodeScalars.prefix(200)),
+                    return ["tab":page["targetId"]!, "title":tabTitle(title, url:url, origin:origin),
                             "origin":(origin as Any?) ?? NSNull()]
                 }
                 return ["tabs":tabs, "outcome":"verified"]
@@ -100,7 +115,9 @@ private final class DomWorker: @unchecked Sendable {
     private func targets(_ pipe: DomPipe, _ request: DomRequest) throws -> [Object] {
         let result = try pipe.send(request, "Target.getTargets")
         guard let infos = result["targetInfos"] as? [Object] else { throw DomPipe.Failure.malformed }
-        let pages = infos.filter { $0["type"] as? String == "page" && $0["targetId"] is String }
+        let pages = infos.filter {
+            $0["type"] as? String == "page" && $0["subtype"] as? String != "prerender" && $0["targetId"] is String
+        }
         let ids = Set(pages.compactMap { $0["targetId"] as? String })
         attached = attached.filter { ids.contains($0.key) }
         return pages
@@ -179,7 +196,7 @@ private final class DomWorker: @unchecked Sendable {
         let expression = "(\(domScript)\n)(\(String(decoding: json, as: UTF8.self)))"
         let write = op != "read" && !history
         let response = try pipe.send(request, "Runtime.evaluate", [
-            "expression":expression, "contextId":context, "awaitPromise":true, "returnByValue":true
+            "expression":expression, "contextId":context, "userGesture":op == "click", "awaitPromise":true, "returnByValue":true
         ], session:session, writing:write)
         guard response["exceptionDetails"] == nil,
               var state = (response["result"] as? Object)?["value"] as? Object else {

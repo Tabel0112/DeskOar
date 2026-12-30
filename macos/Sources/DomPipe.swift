@@ -6,6 +6,9 @@ final class DomRequest: @unchecked Sendable {
     private let deadline = DispatchTime.now() + .seconds(15)
     private let lock = NSLock()
     private var cancelled = false
+    // Confined to the worker queue. Observation may fail after a write was
+    // accepted. Never turn that into permission to repeat the original action.
+    var dispatched = false
 
     func cancel() { lock.withLock { cancelled = true } }
 
@@ -189,13 +192,16 @@ final class DomPipe {
                 offset += count
             }
         }
+        if writing { request.dispatched = true }
         while true {
             let frame = try readFrame(request)
+            try request.check()
             guard frame["id"] as? Int == sequence else { continue }
             guard session == frame["sessionId"] as? String else { throw Failure.malformed }
             guard let value = frame["result"] as? Object else {
                 throw NativeError("Browser command failed. Check tabs and read again before retrying.",
-                                  code:writing ? "UNKNOWN_OUTCOME" : "CDP_ERROR", outcome:writing ? "unknown" : "failed")
+                                  code:request.dispatched ? "UNKNOWN_OUTCOME" : "CDP_ERROR",
+                                  outcome:request.dispatched ? "unknown" : "failed")
             }
             return value
         }

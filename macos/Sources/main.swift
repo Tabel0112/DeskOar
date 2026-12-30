@@ -33,8 +33,9 @@ Task { @MainActor in
         }
         return result
     }
-    await Transport().run(server)
+    let cleanExit = await Transport().run(server)
     await desktop.shutdown()
+    if !cleanExit { exit(1) }
     NSApplication.shared.terminate(nil)
 }
 app.run()
