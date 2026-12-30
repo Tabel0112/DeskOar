@@ -18,7 +18,7 @@ DeskOar (formerly MacDesk) lets an AI client like Codex work with apps already o
 | | Windows | macOS |
 |---|---|---|
 | Get started | [Setup and control panel](https://github.com/Tabel0112/DeskOar/releases/latest) | [Build from source](#macos) |
-| Desktop tools | 17, including one-call form search | 16, including read-only previews |
+| Desktop tools | 18, including search and batch | 18, including search and batch |
 | Local access | English and Chinese panel, optional two-hour access | System Settings → Privacy & Security |
 | Pause | **Pause now** in the panel | `desk_stop` for one connection, revoke Accessibility for a longer stop |
 
@@ -26,18 +26,19 @@ DeskOar (formerly MacDesk) lets an AI client like Codex work with apps already o
 
 | Goal | Example prompt |
 |---|---|
+| Search and filter | “Search the selected catalog for bike lights. Filter by USB, open the 600 model and read back its item number. Submit only once.” |
 | Read a page | “Summarize the visible article in Edge. Scroll only if you need the next paragraph.” |
 | Compare designs | “Look at the two photos on this page. Crop each one and compare lighting, legibility and layout.” |
 | Switch tabs | “Switch to the Chrome tab called Catalog. Confirm the page heading before doing anything else.” |
 | Switch apps | “Open Notepad, then return to the same Chrome window. Leave both open.” |
 
-Text reads skip duplicate labels. Tab checks skip the contents of web pages. For design feedback, use a client and model that can see image results. A crop can show small details without sending a whole window to the client. Scrolling and capture run only on request.
+For a table or a list of products, ask for `rows` to preserve repeated labels and group nearby text. A plain `read` removes duplicates. Tab checks skip the contents of web pages. For design feedback, use a client and model that can see image results. A crop can show small details without sending a whole window to the client. Scrolling and capture run only on request.
 
 ## Windows
 
-1. On Windows 10 or 11 with .NET Framework 4.8, download **DeskOar-Windows-0.7.1-Setup.exe** from [Releases](https://github.com/Tabel0112/DeskOar/releases/tag/v0.7.1). This build is unsigned. Compare `Get-FileHash .\DeskOar-Windows-0.7.1-Setup.exe` with the published SHA-256 before running it.
+1. On Windows 10 or 11 with .NET Framework 4.8, download **DeskOar-Windows-0.8.0-Setup.exe** from [Releases](https://github.com/Tabel0112/DeskOar/releases/tag/v0.8.0). This build is unsigned. Compare `Get-FileHash .\DeskOar-Windows-0.8.0-Setup.exe` with the published SHA-256 before running it.
 2. Open the installer as your usual Windows user. For a short session, check **Limit access to 2 hours**, then choose **Install and enable**. The panel adds a managed entry to your Codex configuration. Run **Self-test** and keep the test window in focus.
-3. Restart your client, start a new chat and ask it to check DeskOar’s `status`. Confirm version **0.7.1** and `paused: false`.
+3. Restart your client, start a new chat and ask it to check DeskOar’s `status`. Confirm version **0.8.0** and `paused: false`.
 
 Windows can start Chrome, Edge, WeChat, Notepad, Calculator, Paint and Explorer from supported locations. Other apps can be selected once open. If the taskbar flashes, select the intended window with Alt+Tab. If several windows match, choose by title before continuing.
 
@@ -47,7 +48,7 @@ Closing the panel leaves access unchanged. Choose **Pause now** when finished. F
 
 ## macOS
 
-Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.7.1.zip), move the extracted folder to a location you intend to keep. In that folder run
+Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.8.0.zip), move the extracted folder to a location you intend to keep. In that folder run
 
 ```sh
 cd macos
@@ -66,7 +67,8 @@ In **System Settings → Privacy & Security**, grant Accessibility to the proces
 ## Working with the desktop
 
 - **Inspect before acting.** Select the intended window, inspect its controls and use the returned IDs. Reinspect after an action or when focus changes.
-- **Search without repeating a submission.** Windows can find a unique field and button, check the typed value and submit once. Web forms need the intended origin or an inspected pair. [See examples](docs/tools.md).
+- **Search without repeating a submission.** Both platforms can find a uniquely labeled search form, verify the typed value and submit once. Supply the expected origin on the web. For live results, request `submit: "live"`. [See examples](docs/tools.md).
+- **Read the result in the same call.** Request `after` and `waitFor` to watch for a result or the next control. For known steps on one page, `desk_batch` stops at the first mismatch.
 - **Check the result.** An input event can reach the system while the app ignores it. Ask the client to read the updated control or view the resulting page.
 
 DeskOar runs locally. Your AI client may send window contents or screenshots to its provider. Keep secrets out of view. Some apps hide controls, block capture or reject input. Read the [access and privacy notes](SECURITY.md) before enabling control.

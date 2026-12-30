@@ -9,6 +9,7 @@ final class Fixture: NSObject {
     let scroll = NSScrollView()
     let counter = NSTextField(labelWithString:"0")
     var presses = 0
+    var attachPage = false
     var monitor = false
     var interrupt = false
 
@@ -58,6 +59,21 @@ final class Fixture: NSObject {
             while let command = readLine() {
                 DispatchQueue.main.async {
                     switch command {
+                    case "search":
+                        self.windows[0].makeFirstResponder(nil)
+                        if self.input.superview === panel {
+                            let group = NSView(frame:panel.bounds)
+                            group.setAccessibilityElement(true)
+                            group.setAccessibilityRole(.group)
+                            panel.addSubview(group)
+                            group.addSubview(self.input)
+                            group.addSubview(button)
+                        }
+                        self.input.stringValue = ""
+                        self.input.setAccessibilityLabel("Search box")
+                        button.title = "Search"
+                    case "attachPage": self.attachPage = true
+                    case "moveSecure": self.secure.frame.origin.x += 15
                     case "edit":
                         self.input.setAccessibilityLabel("Message")
                         self.input.stringValue = "Parallel edit"
@@ -100,6 +116,16 @@ final class Fixture: NSObject {
     @objc func changed() { counter.stringValue = "Offset " + String(Int(scroll.contentView.bounds.minY)) }
     @objc func apply() {
         presses += 1
+        if attachPage {
+            attachPage = false
+            let page = NSView(frame:NSRect(x:20,y:20,width:260,height:70))
+            page.setAccessibilityElement(true)
+            page.setAccessibilityRole(NSAccessibility.Role(rawValue:"AXWebArea"))
+            let marker = NSTextField(labelWithString:"Inserted page")
+            marker.frame = page.bounds
+            page.addSubview(marker)
+            windows[0].contentView!.addSubview(page)
+        }
         output.stringValue = "Done \(presses) " + input.stringValue
     }
 }

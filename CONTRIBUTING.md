@@ -11,7 +11,7 @@ python -B check.py
 python -B tests/protocol.py build/DeskOar-Setup.exe --mcp
 ```
 
-`python -B build.py` builds just the executable. The test suite exercises configuration, installation, focus recovery, search selection, transport and simulated UI Automation trees. The hosted panel test is for a disposable GitHub-hosted Windows runner only. It installs and enables the packaged server, runs a local UI test and checks pause and removal. The installed server also drives Chrome and Edge with temporary profiles and loopback pages. It checks tab changes, page text, crop pixels, pointer input, scrolling, focus and Notepad launch. Never run these hosted tests on a personal desktop.
+`python -B build.py` builds just the executable. The test suite exercises configuration, installation, focus recovery, search selection, transport and simulated UI Automation trees. The hosted panel test is for a disposable GitHub-hosted Windows runner only. It installs and enables the packaged server, runs a local UI test and checks pause and removal. The installed server also drives Chrome and Edge with temporary profiles and loopback pages. It checks tab changes, page text, masked and unmasked crop pixels, pointer input, scrolling, focus and Notepad launch. The catalog benchmark includes one warmup and five timed runs through search, filtering and detail verification. Never run these hosted tests on a personal desktop.
 
 For a cross-build, set `NET48_REFS` to the reference directory, `CSC` to Roslyn's csc.dll and `DOTNET` to the host. With Mono, set `MONO` to the executable and run `python3 -B check.py`. For packaged installation checks use `python3 -B tests/release.py "$MONO" build/DeskOar-Setup.exe`. This last check substitutes the shortcut and uses temporary user profiles. Legacy upgrade fixtures are optional and are not distributed here.
 
@@ -23,6 +23,7 @@ Run `make` in `macos/` with Xcode command line tools, a macOS 14+ SDK and Python
 |---|---|
 | `python3 -B Tests/smoke.py` | Core MCP checks with no desktop input |
 | `make view-test` | Synthetic tab metadata, URL filtering, text and screenshot pixels without desktop input |
+| `python3 -B Tests/catalog.py --codex` | Chrome catalog search, filter and detail read through the Codex app-server. Add `--individual` for separate actions and inspections. Both use real foreground input, one warmup and five timed runs. |
 | `make test` | Core plus visible AppKit and offline WebKit fixtures |
 | `make codex-test` | Same checks through temporary Codex app-server profiles |
 | `make desktop-test browser-test cancel-test` | Real pointer, keyboard, screenshot and cancellation tests. Requires permissions, a free desktop and Google Chrome. The browser uses a disposable profile and loopback HTTP. |

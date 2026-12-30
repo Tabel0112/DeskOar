@@ -119,7 +119,7 @@ namespace DeskOar
         sealed class Snapshot
         {
             public string Id = Token(), Title;
-            public bool SearchOnly, TabsOnly, Incomplete;
+            public bool SearchOnly, TabsOnly, Incomplete, WebButton;
             public readonly List<Node> Protected=new List<Node>();
             public readonly SearchDiscovery Search = new SearchDiscovery();
             public Window Window;
@@ -531,6 +531,7 @@ namespace DeskOar
                         visited++;
                         Node n = Describe(child,s,parent.Web);
                         if (n.Secure) s.Protected.Add(n);
+                        if (n.Web && n.Role==ControlType.Button) s.WebButton=true;
                         n.Parent = parent;
                         if (n.Visible) {
                             s.Layout.Add(n);

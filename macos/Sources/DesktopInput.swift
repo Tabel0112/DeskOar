@@ -87,8 +87,8 @@ import ScreenCaptureKit
     }
 
     @available(macOS 14.0, *)
-    private static func screenshot(_ args: Object, _ context: () throws -> Target) async throws -> Object {
-        let target = try context()
+    private static func screenshot(_ args: Object, ax:DesktopAX, snapshot:String) async throws -> Object {
+        let target = try ax.context(snapshot)
         let frame = target.frame
         let bounds = CGRect(origin:.zero, size:frame.size)
         var region = bounds
@@ -125,18 +125,18 @@ import ScreenCaptureKit
         config.ignoreShadowsSingleWindow = true
         config.ignoreGlobalClipSingleWindow = true
         if #available(macOS 14.2, *) { config.includeChildWindows = false }
-        _ = try context()
+        let masks = try ax.captureMasks(snapshot, region:region)
         try Task.checkCancellation()
         let captured = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        _ = try context()
-        guard let image = DesktopView.image(captured, window:frame.size, region:region) else {
+        _ = try ax.captureMasks(snapshot, region:region)
+        guard let image = DesktopView.image(captured, window:frame.size, region:region, masks:masks) else {
             throw NativeError("Window capture appears blank or unavailable. Check the window or crop.", code:"ACTION_UNAVAILABLE")
         }
         guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
         else { throw NativeError("Could not encode the window image.") }
         return ["png":png.base64EncodedString(), "width":image.width, "height":image.height,
                 "logicalWidth":region.width, "logicalHeight":region.height,
-                "offsetX":region.minX, "offsetY":region.minY]
+                "redactedRegions":masks.count, "offsetX":region.minX, "offsetY":region.minY]
     }
 
     private static func hitTest(_ point: CGPoint, in target: Target) throws -> AXUIElement {
@@ -181,7 +181,7 @@ import ScreenCaptureKit
     static func call(_ name: String, _ args: Object, ax: DesktopAX, snapshot: String) async throws -> Object {
         if name == "desk_screenshot" {
             guard #available(macOS 14.0, *) else { throw NativeError("Window capture requires macOS 14 or newer.", code:"ACTION_UNAVAILABLE") }
-            return try await screenshot(args) { try ax.captureContext(snapshot) }
+            return try await screenshot(args, ax:ax, snapshot:snapshot)
         }
         let target = try ax.context(snapshot)
         guard CGPreflightPostEventAccess() else { throw NativeError("Input requires Accessibility permission.", code:"PERMISSION_REQUIRED") }

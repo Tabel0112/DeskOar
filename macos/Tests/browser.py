@@ -10,13 +10,13 @@ from desktop import center
 from benchmark import benchmark
 
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-PAGE = b'''<!doctype html><meta charset="utf-8"><title>DeskOar Browser Test</title>
+PAGE = b'''<!doctype html><html lang="zh"><meta name="google" content="notranslate"><meta charset="utf-8"><title>DeskOar Browser Test</title>
 <style>body{height:3000px;margin:40px;font:20px system-ui} input,button{font:inherit;padding:8px}
 p{position:fixed;bottom:40px}</style>
 <label>Sample <input aria-label="Test input" id="sample"></label>
 <button onclick="result.textContent='Received '+sample.value">Check value</button>
 <div id="result">Waiting</div>
-<button onclick="location.href='/next'">Next page</button>
+<button onclick="setTimeout(()=>location.href='/next',800)">Next page</button>
 <p id="position">Top</p>
 <script>onscroll=()=>position.textContent='Scrolled '+Math.round(scrollY)</script>'''
 
@@ -27,7 +27,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type','text/html')
         self.end_headers()
         if self.path == "/other":
-            self.wfile.write(b"<title>DeskOar Other</title><h1>Second tab marker</h1>")
+            self.wfile.write(b"""<html lang="zh"><meta name="google" content="notranslate"><meta charset="utf-8"><title>DeskOar Other</title><style>form{display:inline}</style><h1>Second tab marker</h1>
+                <form aria-label="Lookup" onsubmit="event.preventDefault(); result.textContent='Found '+term.value+' '+(++count)">
+                <input type="search" aria-label="Search box" id="term">
+                <button id="go">Search</button></form>
+                <div id="result">Ready</div><script>let count=0</script>
+                <button onclick="go.textContent='Delete';term.value='';result.textContent='Unsafe'">Change submit</button>
+                <button onclick="go.remove();term.parentNode.insertAdjacentHTML('afterend',
+                    '&lt;form aria-label=Other&gt;&lt;button&gt;Search&lt;/button&gt;&lt;/form&gt;');result.textContent='Separate'">Separate forms</button>""")
             return
         self.wfile.write(PAGE)
         if self.path == "/next":
@@ -113,8 +120,17 @@ def run(client, process, url, samples):
     call('desk_scroll',snapshot=data['snapshot'],x=250,y=340,pixels=-500)
     data = inspect()
     call('desk_action',snapshot=data['snapshot'],id=find(data,'Next page')['id'],action='press')
+    before = inspect()
+    assert before.get('url') == url
+    time.sleep(.85)
+    steps = [dict(action='press',label='Check value',waitFor='Received')]
+    stale = call("desk_batch",window=window,snapshot=before['snapshot'],steps=steps,reject=True).state
+    assert stale['completed']==0 and stale['code'] in {'TARGET_CHANGED','STALE_WINDOW'},stale
+    assert call("desk_batch",window=window,steps=steps,reject=True).state['code']=='STALE_SNAPSHOT'
     after=inspect()
     assert after.get('url')==url+'next',after.get('url')
+    find(after,'Waiting')
+    print('PASS same-title document switch blocks web batches before the first action')
     assert find(after,'Test input').get('value','')==''
     print('PASS Chrome AX button and same-title navigation to fresh document')
     limited = call('desk_inspect',window=window,limit=20,previewNodes=80)
@@ -133,10 +149,14 @@ def run(client, process, url, samples):
     view = call('desk_inspect',window=window,mode='read')
     assert 'Waiting' in view['text'] and view['text'].count('Repeated sample') == 1,view
     assert 'Item 0' not in view['text'] and 'Top' in view['text'],view
+    grouped = call('desk_inspect',window=window,mode='rows',waitFor='Repeated sample',waitMs=0)
+    assert grouped['matched'] and sum(line.count('Repeated sample') for line in grouped['rows'])==2,grouped
     assert call('desk_inspect',window=window,mode='read',previewNodes=80)['visitedNodes'] <= 80
     assert call('desk_inspect',window=window,mode='read',limit=1)['truncated']
     data = inspect()
-    call('desk_action',snapshot=data['snapshot'],id=find(data,'Open other tab')['id'],action='press')
+    opened = call('desk_action',snapshot=data['snapshot'],id=find(data,'Open other tab')['id'],action='press',
+                  after='read',waitFor='Second tab marker',waitMs=3000)
+    assert opened['matched'] and opened['view']['url']==url+'other',opened
     def wait_page(path, marker):
         for _ in range(12):
             time.sleep(.22)
@@ -160,6 +180,27 @@ def run(client, process, url, samples):
     call('desk_action',snapshot=tabs['snapshot'],id=target['id'],action='press')
     wait_page('other','Second tab marker')
     print('PASS native tab press and verified URL + visible page marker')
+    window = next(w['id'] for w in call('desk_windows',pid=process.pid)['windows']
+                  if w['focused'] and 'DeskOar Other' in w['title'])
+    for args,code in [({},'ORIGIN_REQUIRED'),({'expectedOrigin':'https://wrong.invalid'},'ORIGIN_MISMATCH')]:
+        assert call('desk_search',window=window,query='first',reject=True,**args).state['code']==code
+    search = dict(window=window,expectedOrigin=url,after='read',waitMs=2000)
+    found = call('desk_search',query='星空',waitFor='Found 星空 1',**search)
+    assert found['submitted'] and found['matched'],found
+    second = call('desk_search',query='second',expectedPrevious='星空',submit='enter',waitFor='Found second 2',**search)
+    assert second['submitted'] and second['matched'],second
+    print('PASS Chrome web search origin guards, one button press and explicit Enter')
+    for button,marker,submit in [('Change submit','Unsafe','enter'),('Separate forms','Separate','button')]:
+        before=inspect()
+        done=call('desk_batch',window=window,snapshot=before['snapshot'],
+                  steps=[dict(action='press',label=button,waitFor=marker)])
+        assert done['completed']==1 and done['view']['matched'],done
+        denied=call('desk_search',window=window,query='blocked',expectedOrigin=url,submit=submit,reject=True).state
+        assert denied['code']=='ACTION_UNAVAILABLE',denied
+        assert find(inspect(),'Search box').get('value','')==''
+    denied=call('desk_search',window=window,query='blocked',expectedOrigin=url,submit='enter',reject=True).state
+    assert denied['code']=='ACTION_UNAVAILABLE' and find(inspect(),'Search box').get('value','')==''
+    print('PASS conflicting Enter submit and adjacent forms rejected before write')
 
 
 if __name__ == '__main__':

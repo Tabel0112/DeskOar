@@ -14,11 +14,11 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "deskoar"
 BINARY = ROOT / "bin" / NAME
-ALL_TOOLS = {"desk_stop", "desk_resume"} | set("desk_apps desk_open_app desk_open_url desk_windows desk_focus desk_inspect desk_action desk_screenshot desk_click_at desk_scroll desk_type desk_key desk_release status list_windows bind_textedit open_demo open_calculator inspect click type_text scroll drag screenshot web_open web_inspect web_click web_fill web_scroll web_back web_screenshot web_close".split())
+ALL_TOOLS = {"desk_stop", "desk_resume", "desk_batch", "desk_search"} | set("desk_apps desk_open_app desk_open_url desk_windows desk_focus desk_inspect desk_action desk_screenshot desk_click_at desk_scroll desk_type desk_key desk_release status list_windows bind_textedit open_demo open_calculator inspect click type_text scroll drag screenshot web_open web_inspect web_click web_fill web_scroll web_back web_screenshot web_close".split())
 
 
 CORE = {name for name in ALL_TOOLS if name.startswith("desk_") or name == "status"}
-VERSION = "0.7.1"
+VERSION = "0.8.0"
 
 
 class Rejection(str):
@@ -135,6 +135,7 @@ class Client:
             return Rejection(data)
         assert data["outcome"] in {"verified","dispatched"}, data
         if image:
+            self.last_image = data
             c = next(c for c in contents if c["type"] == "image")
             assert c["mimeType"] == "image/png"
             png = base64.b64decode(c["data"], validate=True)
@@ -175,7 +176,26 @@ def run(client, output):
     assert call("desk_stop")["paused"]
     assert call("status")["paused"]
     assert call("desk_apps",reject=True).state["code"] == "PAUSED"
+    step = dict(action="press", label="Apply", waitFor="Done")
+    for name,args in [
+        ("desk_batch", dict(window="w", steps=[step] * 5)),
+        ("desk_inspect", dict(window="w", mode="rows", waitFor="目标", waitMs=5000)),
+        ("desk_search", dict(window="w",query="查询",expectedOrigin="https://example.invalid:443/",submit="live",after="rows")),
+        ("desk_search", dict(window="w",query="查询",expectedPrevious="first",submit="enter",after="read",waitFor="Done",waitMs=0)),
+        ("desk_focus", dict(window="w",after="full",waitMs=10)),
+        ("desk_key", dict(snapshot="s",key="[",modifiers="cmd",after="tabs"))]:
+        assert call(name,reject=True,**args).state["code"] == "PAUSED"
+    for steps in [[], [step]*6, [step,None], [step,dict(step, extra=True)], [step,dict(step,label=" ")],
+                  [step,dict(step,text="x")], [dict(step,action="setValue")], [dict(step,action="setValue",text="a\nb")],
+                  [dict(step,action="delete")], [dict(step,action="setValue",text="a"*513)]]:
+        assert call("desk_batch",window="w",steps=steps,reject=True).state["code"] == "INVALID_ARGUMENT"
+    for changes in [dict(query=" "),dict(query="x"*257),dict(submit="auto"),dict(expectedPrevious="https://example.invalid"),
+                    dict(waitFor="absent"),dict(after="read",waitMs=True),dict(after="read",waitMs=5001)] + [
+            dict(expectedOrigin=value) for value in ["bad","file:///","https://example.org?x","http://user:pass@example.org",
+                                                     "http://example.org/page","https://example.org:","https://example.org#x"]]:
+        assert call("desk_search",reject=True,**dict(dict(window="w",query="term"),**changes)).state["code"] == "INVALID_ARGUMENT"
     assert not call("desk_resume")["paused"]
+    print("PASS workflow validation before dispatch including invalid trailing steps")
     assert call("desk_scroll",snapshot="missing",x=1,y=1,pixels=1,reject=True).state["code"] == "STALE_SNAPSHOT"
     print("PASS structured errors, pause, status and resume")
     for url in ("file:///tmp/test", "javascript:void(0)", "https://user:pw@example.invalid", "data:,test", "https:///"):

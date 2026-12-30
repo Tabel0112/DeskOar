@@ -253,6 +253,7 @@ class Fixture:IDesktop {
         field=left.Add(ControlType.Edit,mode=="placeholder"?"请输入搜索内容":"搜索框",
             mode=="prior"?"旧搜索词":mode=="same"?"星空":"");
         if(mode=="fieldOnly") return;
+        if(mode=="outsideSubmit"){doc.Add(ControlType.Button,"Delete");return;}
         var button=right.Add(ControlType.Button,"搜索");
         if(mode=="danger") button.Name="Delete search history";
         if(mode=="masked" || mode=="duringCapture" || mode=="noBounds"){
@@ -727,6 +728,10 @@ def check_modes(command):
             submit(c,submit=mode,error="SEARCH_PARTIAL")
             counts(c,1,0)
             assert c.call("status")["enters"]==0
+    with session(command,"outsideSubmit") as c:
+        submit(c,submit="enter",error="SEARCH_UNAVAILABLE")
+        counts(c,0,0)
+        assert c.call("status")["enters"]==0
     with session(command,"danger") as c:
         submit(c,submit="enter",error="SEARCH_UNAVAILABLE")
         counts(c,0,0)

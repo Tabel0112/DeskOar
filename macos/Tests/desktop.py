@@ -33,7 +33,8 @@ def run(client, fixture):
     active = next(w['id'] for w in windows if w['focused'])
     other = next(w['id'] for w in windows if not w['focused'])
     call('desk_inspect', window=other, reject=True)
-    call('desk_focus', window=active)
+    focused = call('desk_focus', window=active, after='read', waitFor='idle')
+    assert focused['matched'] and 'Idle' in focused['view']['text'],focused
 
     def inspect(**kwargs):
         time.sleep(.14)
@@ -65,8 +66,16 @@ def run(client, fixture):
 
     assert inspect(limit=1)['truncated']
     limited = inspect(limit=1)
-    assert send(limited,'screenshot',reject=True).state['code'] == 'ACTION_UNAVAILABLE'
-    assert send(limited,'screenshot',x=0,y=0,width=125,height=125,reject=True).state['code'] == 'ACTION_UNAVAILABLE'
+    if status['screenRecordingPreflight']:
+        send(limited,'screenshot',image=True)
+        assert client.last_image['redactedRegions'] == 1
+        send(limited,'screenshot',x=0,y=0,width=125,height=125,image=True)
+        assert client.last_image['redactedRegions'] == 0
+        simulate('moveSecure')
+        assert send(limited,'screenshot',reject=True).state['code'] == 'ACTION_UNAVAILABLE'
+        print('PASS protected window mask, disjoint crop and moved secure field refusal')
+    else:
+        assert send(limited,'screenshot',reject=True).state['code'] == 'PERMISSION_REQUIRED'
     view = inspect(mode='read')
     assert 'Idle' in view['text'] and 'controls' not in view and 'snapshot' not in view
     assert send(limited,'screenshot',reject=True).state['code'] == 'STALE_SNAPSHOT'
@@ -78,7 +87,7 @@ def run(client, fixture):
         send(stage,op,**center(secure),**extra,reject=True)
     stage = inspect()
     send(stage,'click_at',**center(one(stage,'AXButton','Disabled')),reject=True)
-    print('PASS protected window capture and protected or disabled pointer targets blocked')
+    print('PASS protected or disabled pointer targets blocked')
     initial = inspect()
     field = next(c for c in initial['controls'] if c['role']=='AXTextField' and not c['secure'])
     sample = 'Local 中文'
@@ -165,6 +174,25 @@ def run(client, fixture):
     send(stage,'click_at',**center(one(stage,'AXButton','Apply')),reject=True)
     restored = inspect()
     assert 'Done 2 '+sample in read(restored)
+    simulate('search')
+    search = call('desk_search',window=active,query='星空',after='rows',waitFor='Done 3 星空')
+    assert search['submitted'] and search['matched'] and 'snapshot' not in search['view'],search
+    assert call('desk_search',window=active,query='other',reject=True).state['code']=='FIELD_NOT_EMPTY'
+    live = call('desk_search',window=active,query='test',expectedPrevious='星空',submit='live',after='read')
+    assert not live['submitted'] and 'test' not in str(live['view'])
+    simulate('search')
+    fill = dict(action='setValue',label='Search box',text='foo')
+    press = dict(action='press',label='Search',waitFor='Done 4 foo')
+    batch = call('desk_batch',window=active,steps=[fill,press])
+    assert batch['completed']==2 and 'Done 4 foo' in batch['view']['text'],batch
+    partial = call('desk_batch',window=active,steps=[dict(press,waitFor='Done 5 foo'),fill,press],reject=True).state
+    assert partial['completed']==1 and partial['code']=='FIELD_NOT_EMPTY' and 'Done 5 foo' in partial['view']['text'],partial
+    print('PASS native search, live replacement and batch partial refusal without replay')
+    simulate('attachPage')
+    switched = call('desk_batch',window=active,steps=[dict(press,waitFor='Inserted page')],reject=True).state
+    assert switched['code']=='TARGET_CHANGED' and switched['completed']==1 and 'view' not in switched,switched
+    assert inspect()['pageIdentity']=='unavailable'
+    print('PASS batch rejects a new web area in the same native window before matching or returning its content')
     call('desk_windows',pid=fixture.pid)
     call('desk_inspect',window=active,reject=True)
     call('desk_release')

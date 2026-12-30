@@ -18,6 +18,7 @@ A snapshot identifies one inspection and expires after 120 seconds at most. Take
 | `desk_inspect` mode | Result | Next step |
 |---|---|---|
 | `read` | Visible accessible text in `text`, with duplicate lines removed and no snapshot | Summarize the current view or look for evidence that an action worked |
+| `rows` | Text grouped by vertical proximity in `rows`, including repeats, without a snapshot | Compare list entries. Check visually when columns wrap or overlap |
 | `tabs` | Native tabs outside the page, plus selection state when available | Use `desk_action` with `press` only if offered, then check the new page |
 | `full` (default) | Controls, available actions, geometry and a snapshot | Use one control, capture the window or send one input action |
 | `search` (Windows) | Candidate pairs for a search | Verify the intended pair before submitting |
@@ -38,7 +39,17 @@ A pixel at `(u, v)` in the returned PNG maps to the window at `(offsetX + u × l
 
 Scroll only when more content is needed. Use a fresh full snapshot and point inside the intended scrollable pane. Positive `pixels` requests downward movement. Apps choose the actual distance. Read again and compare a visible heading or row. Stop if nothing changes or the target becomes unclear.
 
-## Windows search
+## Read the result with the action
+
+On `desk_focus`, `desk_action`, `desk_click_at`, `desk_key`, `desk_scroll`, `desk_type` and `desk_search`, set `after` to `full`, `read`, `rows` or `tabs`. The new inspection is in `view`. Only its fresh handles are usable. On macOS an action result can omit controls without a visible window intersection. Use a standalone full inspection for those controls. Use `full` when the next step needs a control.
+
+```json
+{"snapshot":"<tabs snapshot>","id":"<tab ID>","action":"press","after":"read","waitFor":"Catalog","waitMs":2000}
+```
+
+Use a distinctive visible label or phrase for `waitFor` on an observation or standalone inspection. Matching ignores case and accepts a substring, including text already present. The default wait with a target is 1,400 ms. A budget of 0–5,000 ms bounds polling. An OS read may take longer. There is no polling between requests. Verify the URL or window and the result itself. A false `matched` or an `observationError` can follow a successful action. Inspect again without replaying it. If a link opened a separate window, list the app’s windows and select the intended one.
+
+## Search on both platforms
 
 For a native window with a single labeled search field and button, call `desk_search` with its window ID and query. For a web form, include the authorized origin. This illustrative origin is reserved for examples.
 
@@ -47,13 +58,18 @@ For a native window with a single labeled search field and button, call `desk_se
   "window": "<focused window ID>",
   "query": "blue notebook",
   "expectedOrigin": "https://example.org",
-  "waitMs": 1400
+  "submit": "button",
+  "after": "full",
+  "waitFor": "Filter",
+  "waitMs": 2000
 }
 ```
 
 An origin includes the scheme, host and effective port. Paths, credentials, fragments and query strings are rejected here. The check binds the field to its document. It cannot constrain where a website sends a submitted form.
 
-When selection is necessary, inspect with `mode: "search"`. Review the page, group and origin of the intended field, then choose **one** entry in `searchPairs`.
+Use the default `button` for a labeled field and search button. Only choose `enter` for a known Enter-to-search form. A buttonless field can be refused if other web buttons are present. Accessibility cannot reliably expose external form associations or custom key handlers. When in doubt use `live` and inspect the result. For suggestions and live filtering, `live` does not send a submit action. Apps can react to typing. Search expects recognizable English or Chinese search labels. If the form is ambiguous, inspect and choose individual controls. A text match cannot prove the search results are correct.
+
+On Windows, when selection is necessary, inspect with `mode: "search"`. Review the page, group and origin of the intended field, then choose **one** entry in `searchPairs`.
 
 ```json
 {
@@ -64,7 +80,24 @@ When selection is necessary, inspect with `mode: "search"`. Review the page, gro
 }
 ```
 
-Only provide `expectedPrevious` if replacing the exact existing query is authorized. If `resultState` is `not_submitted`, resolve the ambiguity before continuing. If the request was dispatched, inspect again without submitting a second time. `matches_visible` means matching labels were observed. It cannot establish that the results are correct. The client must verify the outcome independently.
+Only provide `expectedPrevious` if replacing the exact existing query is authorized. On Windows, if `resultState` is `not_submitted`, resolve the ambiguity before continuing. If the request was dispatched, inspect again without submitting a second time. `matches_visible` means matching labels were observed. It cannot establish that the results are correct. The client must verify the outcome independently.
+
+## Short sequences on one page
+
+Use `desk_batch` with 1–5 steps when the labels and intent are already known. Use the current full snapshot for web content. A native window can also be selected directly. A new inspection, expired handle or changed document can invalidate a snapshot.
+
+```json
+{
+  "window": "<window ID>",
+  "snapshot": "<full snapshot>",
+  "steps": [
+    {"action":"press","label":"USB","waitFor":"Aurora 600 details"},
+    {"action":"press","label":"Aurora 600 details","waitFor":"Item number"}
+  ]
+}
+```
+
+Each step needs a unique exact label and a supported action (`press`, `focus` or `setValue`). Only `setValue` takes `text`, for an empty field. Use single actions for navigation and any decision requiring confirmation. A batch cannot roll back. On a stop, check `completed`, the error and the latest safe view. An uncertain action may have reached the application.
 
 ## Recovery
 

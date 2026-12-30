@@ -43,5 +43,5 @@ codex-gui-test: all
 view-test:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -f "$$tmp/view-test"; rmdir "$$tmp"' EXIT; \
 	xcrun swiftc -swift-version 5 -module-cache-path "$${TMPDIR:-/tmp}/deskoar-modules-$$(id -u)" \
-		Sources/DesktopView.swift Tests/DesktopViewTests.swift -o "$$tmp/view-test"; \
+		Sources/DesktopView.swift Sources/DesktopWorkflow.swift Tests/DesktopViewTests.swift -o "$$tmp/view-test"; \
 	"$$tmp/view-test"

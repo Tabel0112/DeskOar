@@ -3,6 +3,9 @@ import ApplicationServices
 
 @MainActor final class DesktopAX {
     private struct Window {
+        let id: String
+        let listed = ProcessInfo.processInfo.systemUptime
+        let listedTitle: String?
         let app: NSRunningApplication
         let root, element: AXUIElement
         var pid: pid_t { app.processIdentifier }
@@ -35,7 +38,11 @@ import ApplicationServices
         let title, document: String?
         let focus: AXUIElement?
         let tabsOnly: Bool
-        var hasProtectedControl = false
+        var protectedFrames: [AXUIElement:CGRect] = [:]
+        var protectionUnknown = false
+        var groupPaths = Set<[Int]>()
+        var formPaths = Set<[Int]>()
+        var formMembers = [(path:[Int], button:Bool)]()
         var pages: [(node: Node, url: String?, visible: Bool)] = []
         // Coordinate input can land on an unlisted container or on controls
         // outside the result limit. Keep the inspected geometry for both.
@@ -76,8 +83,9 @@ import ApplicationServices
             AXUIElementSetMessagingTimeout(item, 0.6)
             guard let frame = bounds(item) else { continue }
             let id = UUID().uuidString
-            handles[id] = Window(app: app, root: root, element: item)
-            rows.append(["id":id, "title":DesktopView.publicText(read(item, kAXTitleAttribute) as? String ?? ""),
+            let title = read(item,kAXTitleAttribute) as? String
+            handles[id] = Window(id:id, listedTitle:title, app: app, root: root, element: item)
+            rows.append(["id":id, "title":DesktopView.publicText(title ?? ""),
                          "frame":json(frame), "focused":app.isActive && focused.map { CFEqual($0, item) } == true,
                          "minimized":read(item, kAXMinimizedAttribute) as? Bool == true])
         }
@@ -136,11 +144,26 @@ import ApplicationServices
         return true
     }
 
-    func inspect(_ window: String, mode: String, limit: Int, previewNodes: Int?) throws -> Object {
-        let reading = mode == "read", tabs = mode == "tabs"
+    // A title or tab can change mid-read during navigation. Never follow a
+    // new foreground window, even when it belongs to the same process.
+    func canObserveAgain(_ window:String, error:Error) -> Bool {
+        guard let failure = error as? NativeError, ["STALE_WINDOW","TARGET_CHANGED"].contains(failure.code),
+              let w = try? lookup(window) else { return false }
+        return isFront(w)
+    }
+
+    func inspect(_ window: String, mode: String, limit: Int, previewNodes: Int?, search: Object? = nil,
+                 visibleOnly:Bool = false) throws -> Object {
+        try collect(window,mode:mode,limit:limit,previewNodes:previewNodes,search:search,visibleOnly:visibleOnly)
+    }
+
+    private func collect(_ window:String, mode:String, limit:Int, previewNodes:Int?,
+                         search:Object? = nil, samePage:Snapshot? = nil, visibleOnly:Bool = false) throws -> Object {
+        let reading = mode == "read" || mode == "rows", tabs = mode == "tabs"
+        let resolving = mode == "resolve", masking = mode == "mask"
         let preview = previewNodes != nil || reading
         let started = ProcessInfo.processInfo.systemUptime
-        invalidate()
+        if !masking { invalidate() }
         let w = try lookup(window)
         guard isFront(w), let frame = bounds(w.element) else {
             throw NativeError("Focus the chosen window before inspecting it.", code:"FOCUS_CHANGED")
@@ -151,7 +174,7 @@ import ApplicationServices
         var queue = [Node(element:w.element, path:[], web:false, clip:frame)]
         var lines = [DesktopView.Line]()
         var seen = Set<AXUIElement>()
-        var index = 0, truncated = false
+        var index = 0, truncated = false, omitted = false
         var rows = [(rank:Int, row:Object, control:Control)]()
         let maxNodes = previewNodes ?? 1500
         while index < queue.count {
@@ -159,13 +182,18 @@ import ApplicationServices
             if ProcessInfo.processInfo.systemUptime - state.created > 5 { truncated = true; break }
             let node = queue[index], element = node.element
             index += 1
-            guard seen.insert(element).inserted, owned(element, w.pid) else { continue }
+            guard seen.insert(element).inserted else { continue }
+            guard owned(element, w.pid) else { truncated = true; continue }
             AXUIElementSetMessagingTimeout(element, 0.4)
-            guard let info = attributes(element), let role = info[kAXRoleAttribute] as? String else { continue }
+            guard let info = attributes(element), let role = info[kAXRoleAttribute] as? String else { truncated = true; continue }
             let secure = protected(info)
-            if secure { state.hasProtectedControl = true }
             let web = node.web || role == "AXWebArea"
             let rect = rectFrom(info)
+            if secure && !preview {
+                if let rect { state.protectedFrames[element] = rect }
+                else { state.protectionUnknown = true }
+            }
+            if role == "AXWebArea" && node.web && resolving { truncated = true; continue }
             if role == "AXWebArea" && !node.web {
                 let visible = rect?.intersects(node.clip) == true && info["AXHidden"] as? Bool != true
                 state.pages.append((node, address(element, kAXURLAttribute), visible))
@@ -177,21 +205,52 @@ import ApplicationServices
                 ? node.clip.intersection(rect ?? node.clip) : node.clip
             // Editors may expose their value again as a static child.
             if reading && (clip.isEmpty || isTextInput(role) || info["AXHidden"] as? Bool == true) { continue }
+            if resolving {
+                // Keep membership even for disabled, unlabeled or clipped inputs.
+                // Never infer a form merely from two controls being nearby.
+                if role == kAXGroupRole || role == "AXForm" || role == kAXToolbarRole { state.groupPaths.insert(node.path) }
+                if role == "AXForm" || (info[kAXSubroleAttribute] as? String)?.lowercased().contains("form") == true {
+                    state.formPaths.insert(node.path)
+                }
+                if secure || isTextInput(role) || role == kAXButtonRole {
+                    state.formMembers.append((node.path,role == kAXButtonRole))
+                }
+                if clip.isEmpty || info["AXHidden"] as? Bool == true { continue }
+            }
             if !secure {
                 let room = min(300, maxNodes - queue.count)
-                let children = childSlice(element, start:0, count:room + 1)
-                if children.count > room { truncated = true }
+                let slice = childrenOf(element, start:0, count:room + 1, likelyLeaf:role == kAXStaticTextRole || role == kAXButtonRole)
+                let children = slice ?? []
+                if slice == nil || children.count > room { truncated = true }
                 for (offset, child) in children.prefix(room).enumerated() {
                     queue.append(Node(element:child, path:node.path + [offset], web:web, clip:clip))
                 }
             }
-            guard !node.path.isEmpty else { continue }
+            guard !masking, !node.path.isEmpty else { continue }
             let focused = info[kAXFocusedAttribute] as? Bool == true
             let enabled = info[kAXEnabledAttribute] as? Bool != false
             if reading {
                 guard !secure, let rect, rect.intersects(clip),
                       let text = visibleText(element, role:role, info:info) else { continue }
                 lines.append((web, rect, text))
+                continue
+            }
+            if resolving {
+                // Exact accessible labels only. AXIdentifier may be an internal
+                // automation key and must never silently serve as a public name.
+                guard !secure, let rect, rect.intersects(clip), let label = accessibleName(info),
+                      DesktopView.publicText(label) == label else { continue }
+                let actions = enabled ? supported(element, role) : []
+                let value = actions.contains("setValue") ? read(element, kAXValueAttribute) as? String : nil
+                let safeValue = value.flatMap { $0.utf8.count <= 2048 && DesktopView.publicText($0) == $0 ? $0 : nil }
+                state.controls[UUID().uuidString] = Control(node:node, role:role, label:label, frame:rect, secure:false,
+                    enabled:enabled, actions:actions, originalText:safeValue, selected:nil)
+                continue
+            }
+            // after:full still traverses descendants and checks protections.
+            // Skip only off-window nodes that never contributed to hit testing.
+            if visibleOnly, rect?.intersects(frame) != true, !focused {
+                omitted = true
                 continue
             }
             if tabs && (secure || info["AXHidden"] as? Bool == true || !isTab(node, role:role, info:info)) { continue }
@@ -202,6 +261,7 @@ import ApplicationServices
             var originalText: String?
             var row: Object = ["role":role, "label":String(DesktopView.publicText(label).unicodeScalars.prefix(240)), "enabled":enabled,
                                "focused":focused, "secure":secure]
+            if rect?.intersects(clip) != true || info["AXHidden"] as? Bool == true { row["visible"] = false }
             if let rect { row["frame"] = json(rect.offsetBy(dx:-frame.minX, dy:-frame.minY)) }
             let selected = tabs ? tabSelection(element, value) : nil
             if let selected { row["selected"] = selected }
@@ -245,21 +305,45 @@ import ApplicationServices
         }
         try Task.checkCancellation()
         _ = try validate(state)
+        if let samePage {
+            _ = try validate(samePage)
+            guard !truncated, state.pages.count == samePage.pages.count,
+                  zip(state.pages,samePage.pages).allSatisfy({ CFEqual($0.node.element,$1.node.element)
+                      && $0.url == $1.url && $0.visible == $1.visible }) else { throw changed }
+        }
+        if let search {
+            if let origin = search["expectedOrigin"] as? String {
+                guard state.pages.count == 1, let page = state.pages.first, page.visible,
+                      let url = page.url, let observed = DesktopView.origin(url),
+                      observed == DesktopView.origin(origin,strict:true) else { throw changed }
+            } else if !state.pages.isEmpty { throw changed }
+        }
+        if masking {
+            guard let prior = latest, !prior.protectionUnknown, !state.protectionUnknown, !truncated,
+                  prior.protectedFrames == state.protectedFrames,
+                  let focus = focusedElement(w), let info = attributes(focus),
+                  !protected(info) || state.protectedFrames[focus] == rectFrom(info) && rectFrom(info) != nil
+            else { throw NativeError("Cannot verify stable protected field bounds. Inspect again.", code:"ACTION_UNAVAILABLE") }
+            return [:]
+        }
+        if resolving && truncated { throw NativeError("Incomplete control tree. Inspect before choosing a target.", code:"ACTION_UNAVAILABLE") }
+        state.protectionUnknown = state.protectionUnknown || truncated
         // A bounded preview cannot establish full context for a mutation.
         // Never issue a handle for it or leave a previous snapshot usable.
         if !preview { latest = state }
         let identity = DesktopView.identity(state.pages.filter { $0.visible }.map { $0.url })
         var result: Object = ["pid":w.pid, "window":window, "mode":mode, "title":DesktopView.publicText(state.title ?? ""),
-                              "frame":json(frame), "controls":controls, "truncated":truncated || rows.count > controls.count,
+                              "frame":json(frame), "controls":controls, "truncated":truncated || omitted || rows.count > controls.count,
                               "traversalTruncated":truncated, "visitedNodes":seen.count, "elapsedMs":(ProcessInfo.processInfo.systemUptime - started) * 1000,
                               "pageIdentity":identity.status]
         if preview { result["preview"] = true }
         else { result["snapshot"] = state.id }
         if reading {
-            let compact = DesktopView.compact(lines, webOnly:state.pages.contains { $0.visible }, limit:limit)
+            let format = mode == "rows" ? DesktopView.grouped : DesktopView.compact
+            let compact = format(lines, state.pages.contains { $0.visible }, limit)
             if compact.truncated { result["truncated"] = true }
             result.removeValue(forKey:"controls")
-            result["text"] = compact.text
+            result[mode == "rows" ? "rows" : "text"] = compact.text
         }
         if let url = identity.url { result["url"] = url }
         return result
@@ -281,14 +365,18 @@ import ApplicationServices
         return try validate(s)
     }
 
-    func captureContext(_ snapshot: String) throws -> (pid:pid_t, window:AXUIElement, frame:CGRect) {
-        let target = try context(snapshot)
+    func windowID(_ snapshot:String) throws -> String { try current(snapshot).window.id }
+
+    // Rewalk the tree around the actual screen capture, including unlisted
+    // controls. Never return an image if protected geometry changed or is unknown.
+    func captureMasks(_ snapshot:String, region:CGRect) throws -> [CGRect] {
         let state = try current(snapshot)
-        let focusProtected = focusedElement(state.window).flatMap { attributes($0) }.map { protected($0) } ?? false
-        guard !state.hasProtectedControl, !focusProtected else {
-            throw NativeError("Cannot capture a window with a detected protected field.", code:"ACTION_UNAVAILABLE")
+        _ = try inspect(state.window.id, mode:"mask", limit:0, previewNodes:nil)
+        _ = try context(snapshot)
+        return state.protectedFrames.values.compactMap { rect in
+            let relative = rect.offsetBy(dx:-state.frame.minX,dy:-state.frame.minY).insetBy(dx:-3,dy:-3)
+            return relative.intersects(region) ? relative : nil
         }
-        return target
     }
 
     private func validate(_ s: Snapshot) throws -> (pid:pid_t, window:AXUIElement, frame:CGRect) {
@@ -370,10 +458,19 @@ import ApplicationServices
         let s = try current(snapshot)
         // Check both directions. A button can move under the pointer, or move
         // away and leave an unchanged background as the new hit.
-        guard let currentHit = hitControl(hit, in:s, at:point), currentHit.frame?.contains(point) == true,
-              !currentHit.secure, currentHit.enabled, try unchanged(currentHit, in:s.window) else { invalidate(); throw changed }
+        guard let currentHit = hitControl(hit, in:s, at:point), currentHit.frame?.contains(point) == true else {
+            invalidate()
+            throw NativeError("Point now hits an unrecognized control or overlay. Inspect again.",code:"TARGET_CHANGED")
+        }
+        guard !currentHit.secure, currentHit.enabled, try unchanged(currentHit, in:s.window) else {
+            invalidate()
+            throw NativeError("Point target changed, disabled or protected. Inspect again.",code:"TARGET_CHANGED")
+        }
         for c in s.layout.values where !CFEqual(c.node.element, currentHit.node.element) && c.frame?.contains(point) == true {
-            guard !c.secure, try unchanged(c, in:s.window) else { invalidate(); throw changed }
+            guard !c.secure, try unchanged(c, in:s.window) else {
+                invalidate()
+                throw NativeError("Overlapping control changed or protected. Inspect again.",code:"TARGET_CHANGED")
+            }
         }
     }
 
@@ -415,7 +512,7 @@ import ApplicationServices
         var cursor = w.element
         for index in node.path {
             try Task.checkCancellation()
-            guard let child = childSlice(cursor, start:index, count:1).first, owned(child, w.pid) else { return false }
+            guard let child = childrenOf(cursor, start:index, count:1)?.first, owned(child, w.pid) else { return false }
             AXUIElementSetMessagingTimeout(child, 0.4)
             cursor = child
         }
@@ -453,11 +550,25 @@ import ApplicationServices
         return actions
     }
 
-    private func childSlice(_ element: AXUIElement, start: Int, count: Int) -> [AXUIElement] {
+    private func childrenOf(_ element: AXUIElement, start: Int, count: Int, likelyLeaf:Bool = false) -> [AXUIElement]? {
+        if likelyLeaf {
+            // Avoid asking AX for an out-of-bounds index on common leaves.
+            var size:CFIndex = -1
+            let status = AXUIElementGetAttributeValueCount(element,kAXChildrenAttribute as CFString,&size)
+            if status == .attributeUnsupported || status == .noValue || (status == .success && size == 0) { return [] }
+        }
         var raw: CFArray?
-        guard AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, start, count, &raw) == .success
-        else { return [] }
-        return raw as? [AXUIElement] ?? []
+        let result = AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, start, count, &raw)
+        if result == .attributeUnsupported || result == .noValue { return [] }
+        // AX may report index 0 out of range on a leaf. Verify that the
+        // attribute has zero children before accepting this as a complete read.
+        if result == .illegalArgument || (result == .success && raw == nil) {
+            var count:CFIndex = -1
+            let status = AXUIElementGetAttributeValueCount(element,kAXChildrenAttribute as CFString,&count)
+            if status == .attributeUnsupported || status == .noValue || (status == .success && count == 0) { return [] }
+        }
+        guard result == .success else { return nil }
+        return raw as? [AXUIElement]
     }
 
     private func owned(_ element: AXUIElement, _ pid: pid_t) -> Bool {
@@ -493,9 +604,13 @@ import ApplicationServices
         info["AXProtectedContent"] as? Bool == true || (info["AXDOMInputType"] as? String)?.lowercased() == "password"
     }
 
+    private func accessibleName(_ info:Object) -> String? {
+        [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute]
+            .lazy.compactMap { info[$0] as? String }.first { !$0.isEmpty }
+    }
+
     private func name(_ info: Object) -> String {
-        [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute, kAXIdentifierAttribute]
-            .lazy.compactMap { info[$0] as? String }.first { !$0.isEmpty } ?? ""
+        accessibleName(info) ?? info[kAXIdentifierAttribute] as? String ?? ""
     }
 
     // Only static labels can contribute AXValue. Input values, identifiers,
@@ -530,5 +645,211 @@ import ApplicationServices
 
     private func json(_ r: CGRect) -> Object {
         ["x":r.minX, "y":r.minY, "width":r.width, "height":r.height]
+    }
+}
+
+// Workflow snapshots are private. All writes share the path, identity, field
+// value, cancellation and foreground checks used by individual desk_action calls.
+extension DesktopAX {
+    private func resolve(_ window:String, samePage:Snapshot? = nil) throws -> Snapshot {
+        try Task.checkCancellation()
+        if let samePage { _ = try validate(samePage) }
+        _ = try collect(window,mode:"resolve",limit:0,previewNodes:nil,samePage:samePage)
+        guard let state = latest, state.pages.count <= 1 else { throw changed }
+        if samePage == nil {
+            guard ProcessInfo.processInfo.systemUptime - state.window.listed < 120,
+                  state.window.listedTitle == state.title else {
+                throw NativeError("Relist windows and confirm the target before continuing.",code:"STALE_WINDOW")
+            }
+        }
+        return state
+    }
+
+    private typealias Choice = (key:String, value:Control)
+
+    private func searchControls(_ state:Snapshot, origin:String?, submit:String) throws -> (field:Choice, button:Choice?) {
+        let web = !state.pages.isEmpty
+        if web {
+            guard let origin else { throw NativeError("Web search requires expectedOrigin.", code:"ORIGIN_REQUIRED") }
+            guard let page = state.pages.first(where:{ $0.visible }), let url = page.url,
+                  let current = DesktopView.origin(url), current == DesktopView.origin(origin, strict:true) else {
+                throw NativeError("Search page does not match expectedOrigin.", code:"ORIGIN_MISMATCH")
+            }
+        } else if origin != nil {
+            throw NativeError("Cannot verify this form's web origin.", code:"ORIGIN_MISMATCH")
+        }
+        func choose(button:Bool) throws -> Choice {
+            let matching = state.controls.filter { _,c in
+                guard c.node.web == web, DesktopView.searchLabel(c.label,button:button),
+                      button ? c.role == kAXButtonRole : ["AXSearchField","AXTextField","AXComboBox"].contains(c.role)
+                else { return false }
+                if web {
+                    return state.pages.contains { $0.visible && c.node.path.starts(with:$0.node.path) }
+                }
+                return true
+            }
+            guard matching.count == 1, let choice = matching.first,
+                  choice.value.actions.contains(button ? "press" : "setValue") else {
+                throw NativeError("Need one visible, enabled search control with an exact search label. Inspect the form.", code:"ACTION_UNAVAILABLE")
+            }
+            return choice
+        }
+        let field = try choose(button:false)
+        let path = field.value.node.path
+        let parent = Array(path.dropLast())
+        let failure = NativeError("Cannot verify an isolated search form. Inspect the controls.",code:"ACTION_UNAVAILABLE")
+        let form = state.formPaths.filter { path.starts(with:$0) }.max { $0.count < $1.count }
+        guard let scope = form ?? (state.groupPaths.contains(parent) || !web ? parent : nil) else { throw failure }
+        let members = state.formMembers.filter { $0.path.starts(with:scope) }
+        guard members.filter({ !$0.button }).map({ $0.path }) == [path] else { throw failure }
+        guard submit != "live" else { return (field,nil) }
+        let buttons = members.filter { $0.button }
+        // A form-associated submit button can live outside the form subtree.
+        // With no local button, avoid implicit Enter if another button could own it.
+        if web, submit == "enter", buttons.isEmpty, let page = state.pages.first,
+           state.formMembers.contains(where:{ $0.button && $0.path.starts(with:page.node.path) }) {
+            throw failure
+        }
+        var button:Choice?
+        if submit == "button" || !buttons.isEmpty {
+            let candidate = try choose(button:true)
+            guard buttons.count == 1, buttons.first?.path == candidate.value.node.path,
+                  let a = field.value.frame, let b = candidate.value.frame,
+                  abs(a.midY-b.midY) <= max(a.height,b.height),
+                  max(a.minX-b.maxX,b.minX-a.maxX) <= 180 else { throw failure }
+            button = candidate
+        }
+        if submit == "enter", !web, let defaultButton = read(state.window.element,kAXDefaultButtonAttribute) {
+            guard let button, CFEqual(defaultButton,button.value.node.element) else { throw failure }
+        }
+        return (field,button)
+    }
+
+    func search(_ window:String, args:Object) async throws -> Object {
+        defer { invalidate() }
+        let query = args["query"] as! String, submit = args["submit"] as? String ?? "button"
+        let origin = args["expectedOrigin"] as? String
+        let first = try resolve(window)
+        let pair = try searchControls(first, origin:origin, submit:submit)
+        guard let initial = pair.field.value.originalText else {
+            throw NativeError("Cannot verify the initial search field value.",code:"FIELD_CHANGED")
+        }
+        if let previous = args["expectedPrevious"] as? String {
+            guard initial.utf8.elementsEqual(previous.utf8) else {
+                throw NativeError("Previous search differs from expectedPrevious.", code:"FIELD_CHANGED")
+            }
+        } else if !initial.isEmpty && !initial.utf8.elementsEqual(query.utf8) {
+            throw NativeError("Inspect before replacing an existing search.",code:"FIELD_NOT_EMPTY")
+        }
+        let element = pair.field.value.node.element
+        func refresh(_ expected:String) throws -> (Snapshot,Choice,Choice?) {
+            let current = try resolve(window,samePage:first)
+            let fresh = try searchControls(current, origin:origin, submit:submit)
+            guard CFEqual(element,fresh.field.value.node.element),
+                  fresh.field.value.originalText?.utf8.elementsEqual(expected.utf8) == true,
+                  fresh.button?.value.node.element == pair.button?.value.node.element else { throw changed }
+            return (current,fresh.field,fresh.button)
+        }
+        var touched = false
+        let write = !initial.utf8.elementsEqual(query.utf8)
+        do {
+            var (state,field,button) = (first,pair.field,pair.button)
+            if submit == "enter" && state.focus != element {
+                _ = try perform(state.id,id:field.key,action:"focus",text:nil)
+                touched = true
+                try await Task.sleep(nanoseconds:40_000_000)
+                (state,field,button) = try refresh(initial)
+                guard state.focus == element else { throw changed }
+            }
+            if write {
+                _ = try perform(state.id,id:field.key,action:"setValue",text:query)
+                touched = true
+                if submit != "live" { (state,field,button) = try refresh(query) }
+            }
+            guard try unchanged(field.value,in:state.window),
+                  let value = read(element,kAXValueAttribute) as? String, value.utf8.elementsEqual(query.utf8) else { throw changed }
+            _ = try validate(state)
+            if submit == "button", let button {
+                _ = try perform(state.id,id:button.key,action:"press",text:nil)
+            } else if submit == "enter" {
+                guard state.focus == element else { throw changed }
+                _ = try await DesktopInput.call("desk_key",["key":"enter"],ax:self,snapshot:state.id)
+            }
+            return ["accepted":true, "submitted":submit != "live", "wrote":write, "submit":submit, "window":window]
+        } catch {
+            if (error as? NativeError)?.outcome == "unknown" {
+                throw NativeError("Search action outcome unknown. Inspect without replaying.",code:"SEARCH_UNKNOWN",outcome:"unknown")
+            }
+            if touched {
+                throw NativeError("Search stopped after focus or field change. No submit sent. Inspect without replaying.",
+                                  code:error is CancellationError ? "CANCELLED" : "SEARCH_PARTIAL", outcome:"partial")
+            }
+            throw error
+        }
+    }
+
+    func batch(_ window:String, snapshot:String?, steps:[Object]) async throws -> Object {
+        defer { invalidate() }
+        var completed = 0
+        var first:Snapshot?
+        var view:Object?
+        func readView() throws -> Object {
+            if let first { _ = try validate(first) }
+            return try collect(window,mode:"read",limit:180,previewNodes:nil,samePage:first)
+        }
+        do {
+            if let snapshot {
+                let prior = try current(snapshot)
+                guard prior.window.id == window, !prior.tabsOnly else {
+                    throw NativeError("Use a fresh full snapshot of the intended window.",code:"STALE_SNAPSHOT")
+                }
+                _ = try validate(prior)
+                first = prior
+            }
+            for step in steps {
+                let state = try resolve(window,samePage:first)
+                if let page = state.pages.first {
+                    guard snapshot != nil else {
+                        throw NativeError("A web batch requires a current full snapshot.",code:"STALE_SNAPSHOT")
+                    }
+                    guard page.visible, let url = page.url, DesktopView.origin(url) != nil else { throw changed }
+                }
+                if first == nil { first = state }
+                let label = step["label"] as! String, action = step["action"] as! String
+                let candidates = state.controls.filter { _,c in
+                    c.label.utf8.elementsEqual(label.utf8) && c.actions.contains(action)
+                }
+                guard candidates.count == 1, let choice = candidates.first else {
+                    throw NativeError("Expected one enabled action with that exact label.",code:"ACTION_UNAVAILABLE")
+                }
+                if action == "setValue" && choice.value.originalText != "" {
+                    throw NativeError("Batch can only fill an empty field.",code:"FIELD_NOT_EMPTY")
+                }
+                view = nil
+                _ = try perform(state.id,id:choice.key,action:action,text:step["text"] as? String)
+                completed += 1
+                if let target = step["waitFor"] as? String {
+                    view = try await DesktopView.observe(target,budget:1400,read:readView)
+                    guard view?["matched"] as? Bool == true else {
+                        throw NativeError("Expected text was not observed.",code:"WAIT_TIMEOUT")
+                    }
+                } else {
+                    try await Task.sleep(nanoseconds:60_000_000)
+                }
+            }
+            if view == nil { view = try readView() }
+            return ["accepted":true, "window":window, "completed":completed, "view":view!]
+        } catch {
+            let failure = error as? NativeError
+            var result:Object = ["accepted":false, "window":window, "completed":completed,
+                "message":"Batch stopped. Inspect before further actions. Never replay completed steps.",
+                "code":failure?.code ?? (error is CancellationError ? "CANCELLED" : "BATCH_FAILED"),
+                "outcome":failure?.outcome == "unknown" ? "unknown" : (completed > 0 ? "partial" : "failed")]
+            if first != nil && !Task.isCancelled {
+                do { result["view"] = try readView() }
+                catch { result["observationError"] = (error as? NativeError)?.code ?? "READ_FAILED" }
+            }
+            return result
+        }
     }
 }

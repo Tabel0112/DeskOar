@@ -157,6 +157,9 @@ namespace DeskOar
                     throw SearchUnavailable();
             } else if (mode=="button" || field!=s.Search.OnlyField) throw SearchUnavailable();
             bool enter=mode=="enter";
+            // A button outside the field group can still be associated with
+            // its form. Do not infer a buttonless form in that case.
+            if (enter && field.Web && button==null && s.WebButton) throw SearchUnavailable();
             string previous=args.ContainsKey("expectedPrevious") ? (string)args["expectedPrevious"] : null;
             ValuePattern Recheck(string expected,bool submit) {
                 CheckGroup(group,field,button,cancel,enter);

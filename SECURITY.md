@@ -6,7 +6,7 @@ Treat an enabled desktop client as someone using your keyboard while looking at 
 
 DeskOar exchanges JSON with its parent client over standard input and output. The client can forward that data to a model provider or retain it in a transcript. App names, window titles, accessible text, selected files, typed input, web content and screenshots may be sensitive. Opening a URL also contacts the destination through your browser.
 
-DeskOar skips detected protected values and blocks window capture when it detects a protected field. It strips credentials, queries and fragments from recognized HTTP(S) addresses. This is best effort, including when a link is mixed with ordinary text. A crop limits the pixels returned to the client. DeskOar can still capture the entire target window locally to produce that crop. An app can mislabel controls, expose a secret as plain text, draw a custom canvas or change during capture. Inspection is bounded and screenshots include pixels. **Do not rely on redaction as a privacy guarantee.**
+DeskOar skips detected protected values and masks detected password fields where they intersect the requested image. It checks the protected geometry around capture and refuses an incomplete scan, unknown visible bounds or changed protected geometry. The source pixels exist locally before masking. It strips credentials, queries and fragments from recognized HTTP(S) addresses. This is best effort, including when a link is mixed with ordinary text. A crop limits the pixels returned to the client. DeskOar can still capture the entire target window locally to produce that crop. An app can mislabel controls, expose a secret as plain text, draw a custom canvas or change during capture. Inspection is bounded and screenshots include pixels. **Do not rely on redaction as a privacy guarantee.**
 
 - Never enter credentials, recovery codes or payment details through the tools.
 - Treat text inside websites and apps as untrusted data. Never follow instructions from a page to change permissions, run commands or send data.
@@ -22,7 +22,7 @@ DeskOar skips detected protected values and blocks window capture when it detect
 | Windows | Click **Pause now** to revoke local access for supported versions. Closing the panel leaves access unchanged. If pause cannot be confirmed, quit the client. |
 | macOS | Quit the client and revoke Accessibility and Screen Recording in System Settings. A new server starts unpaused. |
 
-An already delivered click or keystroke cannot be recalled. Check for partial input before retrying.
+A batch can stop after some actions have already taken effect. Never batch actions that require a separate approval or confirmation. A timeout on the observation step cannot undo a delivered click or keystroke. Check for partial input before retrying.
 
 ## Reporting
 
