@@ -69,6 +69,13 @@ PAGES = {
     '/table':'<table><tr><th>Name</th><th>Price</th></tr>'+
              ''.join(f'<tr style="height:55px"><td>Entry {i}</td><td>{i+5}</td></tr>' for i in range(30))+
              '</table>',
+    '/numbered':"""<ul><li>Entry 1</li></ul><span aria-current="page" aria-label="1">1</span>
+        <button onclick="document.querySelector('li').textContent='Entry '+(++n);
+        const counter=document.querySelector('span');counter.setAttribute('aria-label',n);counter.textContent=n">Next</button>
+        <script>let n=1</script>""",
+    '/replace':"""<ul><li>Atlas</li></ul><button onclick="document.querySelector('li').textContent='Loading '+(++n);
+        setTimeout(()=>document.querySelector('li').textContent='Cedar',700)">Next</button>
+        <script>let n=0</script>""",
     '/pending':"""<ul><li>Atlas</li></ul><button onclick="document.querySelector('ul').insertAdjacentHTML(
         'beforeend','<li>Loading '+(++n)+'</li>')">Next</button><script>let n=0</script>""",
     '/directory':DIRECTORY,
@@ -130,10 +137,15 @@ def advanced(c,origin,reject, browser='chrome', persistent=False):
     data=action(table,'collect',columns=['Name','Price'],maxPages=10)
     assert [r['fields'] for r in data['records']]==[
         {'Name':f'Entry {i}','Price':str(i+5)} for i in range(30)],str(data)[-600:]
-    pending=c.call('desk_route',task='rows',url=origin+'/pending',browser=browser)
-    stalled=action(pending,'collect',nextLabel='Next',maxPages=4)
-    assert stalled['stopReason']=='NO_PROGRESS' and stalled['partial'],stalled
-    assert 'Loading 2' not in str(read(pending['tab'],'Loading 1'))
+    for path in ['/pending','/replace']:
+        pending=c.call('desk_route',task='rows',url=origin+path,browser=browser)
+        stalled=action(pending,'collect',nextLabel='Next',maxPages=4)
+        assert stalled['stopReason']=='NO_PROGRESS' and stalled['partial'],stalled
+        assert 'Loading 2' not in str(read(pending['tab'],'Loading 1'))
+    numbered=c.call('desk_route',task='rows',url=origin+'/numbered',browser=browser)
+    result=action(numbered,'collect',nextLabel='Next',maxPages=3)
+    assert not result['partial'] and [r['text'] for r in result['records']]==[
+        'Entry 1','Entry 2','Entry 3'],result
     print('PASS',browser,'offscreen headers, 30 rows and no repeated click during loading',flush=True)
 
     page=directory()

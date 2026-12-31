@@ -198,7 +198,8 @@ async function deskOar(args) {
       scans++;
       const records=extracting ? recordBuilder() : null;
       const items=[], nodes=new Map(), started=performance.now();
-      let visited=0, truncated=false;
+      let visited=0, truncated=false, busy=false;
+      const pageNumbers=[];
       const view={left:0,top:0,right:innerWidth,bottom:innerHeight};
       function add(kind,text,e,acts=[]) {
         if (!text && !acts.length) return;
@@ -236,6 +237,13 @@ async function deskOar(args) {
             +css.opacity===0 || css.webkitTextSecurity && css.webkitTextSecurity!=='none') return;
         const r=e.getBoundingClientRect(), visible=boxVisible(r,clip);
         if (visible) {
+          if (op==='collect' && args.nextLabel) {
+            if (e.matches('[aria-busy=true i],[role=progressbar]')) busy=true;
+            if (e.matches('[aria-current=page i]')) {
+              const n=clean(e.getAttribute('aria-label') || label(e));
+              pageNumbers.push(/^[0-9]{1,6}$/.test(n)?Number(n):null);
+            }
+          }
           const acts=actions(e);
           const kind = e.matches('a[href],[role=link]')?'link':e.matches('select')?'select':
             e.matches(clickable)?'button':isField(e)?'field':e.matches('img')?'image':
@@ -268,7 +276,8 @@ async function deskOar(args) {
         }
       }
       if (exposed(document.body)) walk(document.body,view,0);
-      return {items,nodes,truncated,visited,records:records?.finish()};
+      return {items,nodes,truncated,visited,records:records?.finish(),busy,
+        pageNumber:pageNumbers.length===1?pageNumbers[0]:null};
     }
     function verify(e) {
       if (multi) sameDocument(); else current();
@@ -511,7 +520,9 @@ async function deskOar(args) {
       const {maxPages,nextLabel,waitFor,waitMs}=args;
       if (!Number.isInteger(maxPages) || maxPages<1 || maxPages>10 ||
           nextLabel!==undefined && !term(nextLabel,256)) invalid();
-      let pages=0, truncated=false;
+      let pages=0, truncated=false, previousNumber=null;
+      const pending=view=>view.busy || view.records.some(r=>
+        /^(?:loading|please wait|加载中|正在加载|请稍候|载入中)[. …。0-9%]*$/i.test(r.text));
       const records=[], seen=new Set();
       const finish=stopReason=>({ok:true,origin:expected.origin,records,pages,stopReason,truncated,
         partial:truncated || !['MAX_PAGES','LIMIT','END'].includes(stopReason),outcome:dirty?'dispatched':'verified'});
@@ -519,6 +530,7 @@ async function deskOar(args) {
         let page=scan();
         while (true) {
           sameDocument();
+          if (nextLabel && pending(page)) return finish('NO_PROGRESS');
           truncated ||= page.truncated;
           const count=records.length;
           for (const {text,fields,key} of page.records) {
@@ -533,6 +545,11 @@ async function deskOar(args) {
           if (pages>=maxPages) return finish('MAX_PAGES');
           if (!nextLabel && scrollY+innerHeight>=(document.scrollingElement || document.body).scrollHeight)
             return finish('END');
+          // New text alone can be a replacement spinner. Require an independent
+          // visible page counter before pressing the same button a second time.
+          if (nextLabel && pages>1 && (previousNumber===null || page.pageNumber!==previousNumber+1))
+            return finish('UNCONFIRMED_PAGE');
+          previousNumber=page.pageNumber;
           // A marker already on screen cannot confirm a new button transition.
           if (nextLabel && waitFor && page.items.some(i=>i.text.toLowerCase().includes(waitFor.toLowerCase())))
             return finish('NO_PROGRESS');

@@ -150,7 +150,8 @@ static class HostedPanel
             foreach (var name in new[]{"Update","简体中文"}) {
                 var bounds=Find(name).Current.BoundingRectangle;
                 Console.WriteLine("Header "+name+" "+bounds+" panel "+root.Current.BoundingRectangle);
-                if (!root.Current.BoundingRectangle.Contains(bounds) || bounds.Width<60 || bounds.Height<20)
+                if (!root.Current.BoundingRectangle.Contains(bounds) || bounds.Width<60 || bounds.Height<20 ||
+                    bounds.Height>root.Current.BoundingRectangle.Height/4)
                     throw new Exception("Clipped header button "+name);
             }
             Click("简体中文");

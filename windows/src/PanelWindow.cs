@@ -69,9 +69,9 @@ namespace DeskOar
             return b;
         }
 
-        public PanelWindow(bool chinese,string previousVersion)
+        public PanelWindow(bool startInChinese,string previousVersion)
         {
-            this.chinese=chinese;
+            chinese=startInChinese;
             SuspendLayout();
             AutoScaleDimensions=new SizeF(96,96);
             AutoScaleMode=AutoScaleMode.Dpi;
@@ -84,23 +84,23 @@ namespace DeskOar
 
             var layout=new TableLayoutPanel { Dock=DockStyle.Fill,AutoScroll=true,ColumnCount=1,RowCount=7 };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            for(int i=0;i<6;i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,72));
+            for(int i=1;i<6;i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             Controls.Add(layout);
 
-            var header=Row(58,22,20);
+            var header=Row(26,32,22,20);
+            header.AutoSize=false;
             header.BackColor=ink;
             header.Padding=new Padding(28,16,24,16);
             var title=Line(19,Color.White,0,true);
             title.Margin=Padding.Empty;
             title.Text="DeskOar";
-            var brand=Row(38,62);
-            brand.Controls.Add(title);
+            header.Controls.Add(title);
             var platform=Line(10,Color.FromArgb(158,232,217),0);
             platform.Margin=Padding.Empty;
             platform.Text="Windows   /   v"+Protocol.Version;
-            brand.Controls.Add(platform);
-            header.Controls.Add(brand);
+            header.Controls.Add(platform);
             update=ActionButton(ink,Color.White);
             update.Padding=new Padding(0,4,0,4);
             update.FlatAppearance.BorderColor=Color.FromArgb(100,132,157);
