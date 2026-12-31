@@ -1,0 +1,50 @@
+name: Verify Dot companion
+on:
+  push:
+    branches: [preview/dot-windows]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: dot
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify official panel and pinned Microsoft build tools
+        run: |
+          New-Item -Type Directory bin | Out-Null
+          function Get-VerifiedFile($url, $dest, $hash) {
+            curl.exe -fsSL --retry 3 --max-time 100 -o $dest $url
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash -Algorithm SHA256 $dest).Hash -ne $hash) {
+              throw "Unexpected file $dest"
+            }
+          }
+          $exe = 'DeskOar-Windows-0.10.0-Setup.exe'
+          Get-VerifiedFile "https://github.com/Tabel0112/DeskOar/releases/download/v0.10.0/$exe" "bin/$exe" 'f81395d4cdc2436f1d2c0a24880d74345798dbb4fd222f82d8c399a372423647'
+          $nuget = 'https://api.nuget.org/v3-flatcontainer'
+          Get-VerifiedFile "$nuget/microsoft.net.compilers.toolset/4.12.0/microsoft.net.compilers.toolset.4.12.0.nupkg" 'bin/compiler.zip' 'fe24ef31a6ffcb7c49383d2fd362763dee291ad9b9d98cc0c19ef80203b99ebc'
+          Get-VerifiedFile "$nuget/microsoft.netframework.referenceassemblies.net48/1.0.3/microsoft.netframework.referenceassemblies.net48.1.0.3.nupkg" 'bin/refs.zip' '8a7e348538e7eb91351696911689f49e3d4f63f8bab517432bbe159b8b1104a2'
+          Expand-Archive bin/compiler.zip bin/compiler
+          Expand-Archive bin/refs.zip bin/refs
+      - name: Build and test local installation logic
+        run: |
+          $env:CSC = (Resolve-Path bin/compiler/tasks/netcore/bincore/csc.dll).Path
+          $env:NET48_REFS = (Resolve-Path bin/refs/build/.NETFramework/v4.8).Path
+          python -B build.py --hosted
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          ./bin/DotTests.exe
+      - name: Exercise the companion, Windows control panel and local server
+        run: ./bin/HostedDot.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deskoar-dot-preview
+          path: dot/bin/DeskOar-Dot-Setup.exe
+          retention-days: 7
+          if-no-files-found: error

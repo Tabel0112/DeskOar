@@ -1,0 +1,1 @@
+请在我连接的这台 Windows 电脑上新建本地 Codex 任务，使用 $deskoar-dot。只调用本机 deskoar 的 status，告诉我实际返回的版本号、localAccess 和 paused，不读窗口、不截图。若技能没显示，可在同一本地任务直接调用 deskoar 的 status。无法调用就说明卡在哪一步，不要改用云端浏览器。以后我说“用桌面助手”时，请优先在这台电脑用 DeskOar 完成我指定的任务。

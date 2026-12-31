@@ -1,0 +1,7 @@
+interface:
+  display_name: "DeskOar 桌面助手"
+  short_description: "在连接的 Windows 电脑上查看页面、搜索并核对操作结果"
+  brand_color: "#14695E"
+  default_prompt: "请使用 $deskoar-dot 检查本机 DeskOar 的版本和启用状态，只运行状态检查。"
+policy:
+  allow_implicit_invocation: true
