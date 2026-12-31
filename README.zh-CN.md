@@ -16,6 +16,12 @@ DeskOar（原名 MacDesk）让 Codex 等支持本机 MCP 的客户端操作 Wind
 
 ## 网页怎么用
 
+**试试这样问**「用 DeskOar 从这个商品目录里列出名称和价格，翻两页去重，再核对前两个详情页。遇到登录就停下来。」
+
+`desk_route` 会按你指定的网址、标签页或窗口选择操作方式。网页里最多能连续执行 5 步，点链接后可以跟进原标签页或新标签页，也能一次读取最多 8 个同源详情页。结果会标明在哪一步停下。对比图片和排版时，可以要求查看窗口截图。
+
+默认用临时浏览器。明确要求保留登录时可选独立的持久配置，关闭窗口后 Cookie 和历史记录可能留在这台电脑上。[数据位置和清理](SECURITY.md#browser-profiles) · [工具例子](docs/tools.md#web-workflows)
+
 **从链接开始**，可以说「用 DeskOar 新开临时 Edge 窗口，访问 https://example.org，读出大标题，用完关闭这个临时会话。」新版的 `desk_dom` 可以直接读网页结构（DOM），支持搜索、填表、选择下拉项、点击、滚动、切换标签页和前进后退。电脑上装有 Chrome 或 Edge 即可，无需安装扩展或 Node.js。第一次要启动浏览器，连续操作时复用同一窗口。
 
 **要用已经登录的页面**，可以说「用 DeskOar 桌面工具操作我当前的 Chrome 标签页」。临时窗口与日常浏览器的登录状态分开。结束临时会话会关闭其中的所有标签页，未保存内容会丢失。看图片、操作微信等桌面应用仍用原来的桌面工具。
@@ -36,10 +42,12 @@ DeskOar（原名 MacDesk）让 Codex 等支持本机 MCP 的客户端操作 Wind
 
 适用于装有 .NET Framework 4.8 的 Windows 10 或 11。只需下载一个文件。
 
-1. 在[发布页](https://github.com/Tabel0112/DeskOar/releases/tag/v0.9.0)下载 **DeskOar-Windows-0.9.0-Setup.exe**。程序未签名。可用 PowerShell 的 `Get-FileHash .\DeskOar-Windows-0.9.0-Setup.exe` 与同页的 SHA256SUMS.txt 核对。遇到安全拦截时请先确认来源，保留系统保护。
+1. 在[发布页](https://github.com/Tabel0112/DeskOar/releases/tag/v0.10.0)下载 **DeskOar-Windows-0.10.0-Setup.exe**。程序未签名。可用 PowerShell 的 `Get-FileHash .\DeskOar-Windows-0.10.0-Setup.exe` 与同页的 SHA256SUMS.txt 核对。遇到安全拦截时请先确认来源，保留系统保护。
 2. 双击打开。建议首次勾选 **仅开启 2 小时**，点 **安装并启用**。面板会把 DeskOar 加到当前用户的 Codex 配置里。
 3. 点 **自检**，等测试窗口自动填完中文并完成搜索。期间不要切换窗口。
-4. 完全退出并重新打开 Codex，新建对话，让它「用 DeskOar 检查状态」。确认版本为 **0.9.0**、`paused` 为 `false`。
+4. 完全退出并重新打开 Codex，新建对话，让它「用 DeskOar 检查状态」。确认版本为 **0.10.0**、`paused` 为 `false`。
+
+**以后怎么更新**　0.9.0 及更早版本先关掉旧面板，手动运行一次新版安装包，选「升级并启用」。从 0.10.0 起，在已安装的面板点「一键更新」，程序会检查 GitHub 正式版，核对文件后安装。更新后控制保持暂停，点「启用」和「自检」，重启 Codex 即可。平时不会后台轮询。
 
 Windows 版能从常见安装位置启动 Chrome、Edge、微信、记事本、计算器、画图和文件资源管理器。其他应用可以先手动打开。切换窗口时如果任务栏闪烁，用 Alt+Tab 选中目标。多个窗口同名时先确认，避免操作错窗口。
 
@@ -56,7 +64,7 @@ Windows 版能从常见安装位置启动 Chrome、Edge、微信、记事本、�
 
 ## macOS 安装
 
-Mac 版从源码构建。准备好 Xcode 命令行工具、macOS 14 或更新的 SDK、Python 3 和 Codex CLI。下载[源码压缩包](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.9.0.zip)，解压到准备长期保留的位置。在解压后的项目目录打开终端并运行
+Mac 版从源码构建。准备好 Xcode 命令行工具、macOS 14 或更新的 SDK、Python 3 和 Codex CLI。下载[源码压缩包](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.10.0.zip)，解压到准备长期保留的位置。在解压后的项目目录打开终端并运行
 
 ```sh
 cd macos
@@ -74,7 +82,7 @@ codex mcp add deskoar -- "$PWD/bin/deskoar"
 
 ## 使用边界
 
-Windows 和 Mac 各有 19 个默认工具。搜索框能明确识别时，`desk_search` 一次完成定位、输入和核对。默认按搜索按钮，也可以明确要求按回车，或者只输入并等待实时结果。网页搜索要核对网站来源。
+Windows 和 Mac 各有 20 个默认工具。搜索框能明确识别时，`desk_search` 一次完成定位、输入和核对。默认按搜索按钮，也可以明确要求按回车，或者只输入并等待实时结果。网页搜索要核对网站来源。
 
 - 操作后用 `after` 直接取回新页面，用 `waitFor` 等待指定文字出现。超时只说明没看到目标，请重新读页面，避免重复提交。
 - 读商品列表时用 `rows`，保留重复的名称和价格。分行依据是屏幕位置，遇到错列要核对截图。

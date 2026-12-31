@@ -1,28 +1,22 @@
-## DeskOar 0.9.0
+## DeskOar 0.10.0
 
-Use a temporary Chrome or Edge window for a new web task, or keep working in your existing desktop windows. Windows and macOS each expose 19 tools.
+[简体中文安装说明](https://github.com/Tabel0112/DeskOar/blob/v0.10.0/README.zh-CN.md) · [English guide](https://github.com/Tabel0112/DeskOar/blob/v0.10.0/README.md) · [Workflow examples](https://github.com/Tabel0112/DeskOar/blob/v0.10.0/docs/tools.md#web-workflows)
 
-- `desk_dom` reads visible text, headings, table rows and controls. Search, fill, select, click, scroll, switch tabs and navigate history. No extension or Node.js setup.
-- The browser starts on first use with a separate profile. Reuse it across steps. Keep existing logins in the desktop workflow. Closing the temporary session discards all its tabs.
-- Windows reuses control metadata during desktop inspection and accounts for inspection cost when waiting for a result.
-- A page change can invalidate a control. Recheck the tab after navigation or an uncertain result before deciding what to do next.
-
-See the [tool guide](https://github.com/Tabel0112/DeskOar/blob/v0.9.0/docs/tools.md) for examples and recovery steps.
-
-[简体中文安装说明](https://github.com/Tabel0112/DeskOar/blob/v0.9.0/README.zh-CN.md) · [English guide](https://github.com/Tabel0112/DeskOar/tree/v0.9.0#readme) · [MIT license](https://github.com/Tabel0112/DeskOar/blob/v0.9.0/LICENSE)
+- Choose a URL, a managed tab or an existing desktop window with `desk_route`. Both platforms expose 20 core tools.
+- Use `desk_dom` to batch up to five in-page steps, follow a link in the same or a new tab, extract visible records, collect across views and read up to eight selected same-origin details.
+- Observe page changes while waiting. Check timings, completion counts and stop reasons. If a target changes, inspect again before sending input.
+- Browser profiles are temporary by default. A dedicated persistent profile can retain logins on disk when explicitly requested. [Storage and cleanup](https://github.com/Tabel0112/DeskOar/blob/v0.10.0/SECURITY.md#browser-profiles)
 
 ### Windows
 
-Download **DeskOar-Windows-0.9.0-Setup.exe** and compare its SHA-256 with **SHA256SUMS.txt**. The installer is unsigned.
-
-Close the old panel, open the new installer and choose **Upgrade and enable** or **Install and enable**. Run **Self-test**, restart Codex and check that `deskoar` reports **0.9.0**. The installer migrates supported MacDesk registrations and retains the original installation directory for compatibility. If you customized the old entry, review it before upgrading.
+Download **DeskOar-Windows-0.10.0-Setup.exe**. The installer is unsigned. Check the file against **SHA256SUMS.txt**. Close the previous panel, choose **Upgrade and enable** or **Install and enable**, run **Self-test** and restart Codex. The installed panel can now check GitHub for stable updates. After an update, enable access explicitly.
 
 ### macOS
 
-Download **Source code (zip)** and follow the [macOS build instructions](https://github.com/Tabel0112/DeskOar/tree/v0.9.0#macos). The new executable is `bin/deskoar`. If you registered MacDesk manually, replace the old registration to avoid duplicate tools.
+Build from the source archive using the [macOS instructions](https://github.com/Tabel0112/DeskOar/tree/v0.10.0#macos). Keep your installed source folder in place.
 
-### 中文升级说明
+### 中文说明
 
-两端新增 `desk_dom`，可在临时 Chrome 或 Edge 窗口搜索、筛选、翻页和读取结果。无需另装扩展。要使用日常浏览器的登录状态，请指定用桌面工具操作原窗口。Windows 还优化了控件读取和等待结果的速度。Windows 用户关闭旧面板后，打开新安装包，按提示升级、自检，再重启 Codex。用完请点「立即暂停」。旧版安装目录保留，方便识别旧版本和管理权限。
+新增按目标选择工具、批量操作、链接跟随、字段提取、滚动与翻页去重、同源详情页读取和耗时诊断。专用浏览器默认使用临时配置，按需保留登录状态。遇到登录、人机验证或不确定的操作结果时停下核对。
 
-Mac 用户请先编译新版，再按中文说明将旧服务换为 `deskoar`。请勿同时启用两个版本。
+Windows 旧用户先关闭旧面板，下载本页的新版安装包，核对校验值后双击，选「升级并启用」，点「自检」，完全退出并重开 Codex。从本版起，后续版本可在面板点「一键更新」。更新后默认暂停，需要时再启用。Mac 版从源码构建。

@@ -18,9 +18,17 @@ DeskOar (formerly MacDesk) lets an AI client like Codex work with apps already o
 | | Windows | macOS |
 |---|---|---|
 | Get started | [Setup and control panel](https://github.com/Tabel0112/DeskOar/releases/latest) | [Build from source](#macos) |
-| Tools | 18 desktop tools + `desk_dom` | 18 desktop tools + `desk_dom` |
+| Tools | 18 desktop tools + `desk_dom` + `desk_route` | 18 desktop tools + `desk_dom` + `desk_route` |
 | Local access | English and Chinese panel, optional two-hour access | System Settings → Privacy & Security |
 | Pause | **Pause now** in the panel | `desk_stop` for one connection, revoke Accessibility for a longer stop |
+
+## From a question to a result
+
+“Compare the names and prices in this catalog. Check the first two details and stop if the page asks for a login.”
+
+- **Choose a target.** Give `desk_route` a URL, a managed tab or an existing window. It can read, collect visible rows or search. Ask for a window image to judge a layout.
+- **Reuse a page.** Run up to five in-page actions in a batch. Follow a link into the same tab or a new one. Compare visible rows across scrolls and read up to eight same-origin details with one request. Check the stop reason and partial results.
+- **Choose what to keep.** A temporary profile is the default. With explicit permission, request a dedicated persistent profile for repeat visits. It can retain cookies and history on disk. [Data and cleanup](SECURITY.md#browser-profiles) · [Examples](docs/tools.md#web-workflows)
 
 ## Two ways to browse
 
@@ -42,11 +50,13 @@ For a table or a list of products, ask for `rows` to preserve repeated labels an
 
 ## Windows
 
-1. On Windows 10 or 11 with .NET Framework 4.8, download **DeskOar-Windows-0.9.0-Setup.exe** from [Releases](https://github.com/Tabel0112/DeskOar/releases/tag/v0.9.0). This build is unsigned. Compare `Get-FileHash .\DeskOar-Windows-0.9.0-Setup.exe` with the published SHA-256 before running it.
+1. On Windows 10 or 11 with .NET Framework 4.8, download **DeskOar-Windows-0.10.0-Setup.exe** from [Releases](https://github.com/Tabel0112/DeskOar/releases/tag/v0.10.0). This build is unsigned. Compare `Get-FileHash .\DeskOar-Windows-0.10.0-Setup.exe` with the published SHA-256 before running it.
 2. Open the installer as your usual Windows user. For a short session, check **Limit access to 2 hours**, then choose **Install and enable**. The panel adds a managed entry to your Codex configuration. Run **Self-test** and keep the test window in focus.
-3. Restart your client, start a new chat and ask it to check DeskOar’s `status`. Confirm version **0.9.0** and `paused: false`.
+3. Restart your client, start a new chat and ask it to check DeskOar’s `status`. Confirm version **0.10.0** and `paused: false`.
 
 Windows can start Chrome, Edge, WeChat, Notepad, Calculator, Paint and Explorer from supported locations. Other apps can be selected once open. If the taskbar flashes, select the intended window with Alt+Tab. If several windows match, choose by title before continuing.
+
+**Updates.** For 0.9.0 or earlier, close the old panel and run this installer once. From 0.10.0 onward choose **Update** in the installed panel to check GitHub and install the latest stable version. An update pauses control. Choose **Enable**, run **Self-test** and restart Codex. No background polling.
 
 **Upgrading from MacDesk?** Close the old panel and launch the DeskOar installer. Choose **Upgrade and enable** if offered, then restart Codex. The installer migrates supported managed entries to `deskoar`. It keeps the original `Programs\MacDesk` folder so it can find older versions and revoke access. If you edited your registration manually, review it before upgrading.
 
@@ -54,7 +64,7 @@ Closing the panel leaves access unchanged. Choose **Pause now** when finished. F
 
 ## macOS
 
-Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.9.0.zip), move the extracted folder to a location you intend to keep. In that folder run
+Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.10.0.zip), move the extracted folder to a location you intend to keep. In that folder run
 
 ```sh
 cd macos

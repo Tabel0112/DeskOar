@@ -14,7 +14,15 @@ DeskOar skips detected protected values and masks detected password fields where
 - The Windows installer edits the managed DeskOar section in `CODEX_HOME/config.toml` (default `~/.codex/config.toml`). It uses `%LOCALAPPDATA%\Programs\MacDesk` for compatibility with earlier releases. Upgrading replaces the recognized managed `macdesk` entry with `deskoar`. Permission files coordinate connections for the current user. Other processes running as that user are outside the trust boundary.
 - The optional macOS fixture profile adds demo controls. It retains general desktop tools and is unsuitable for untrusted clients.
 
-## Temporary browser
+## Windows updates
+
+The installed panel checks the public GitHub releases API only on request. It verifies the stable tag, expected asset names, sizes, SHA-256 digests, checksum file and executable version before handing off to the installer. These checks rely on GitHub and this repository. They do not provide independent publisher authentication. The executable is unsigned. Keep OS protections enabled.
+
+## Browser profiles
+
+`profile: "persistent"` is opt-in on every open. It retains site data such as cookies, local storage and history across sessions, separately for Chrome and Edge. Anyone able to control that session may be able to act with the saved login. A pause, close or uninstall does not erase this data. To forget it, close all DeskOar browser sessions and remove only the dedicated browser subfolder you intend to clear under `%LOCALAPPDATA%\DeskOar\Profiles` or `~/Library/Application Support/DeskOar/Profiles`. Temporary mode is the default. Switch modes only after closing the session.
+
+`gather` visits selected same-origin HTTP(S) links in additional tabs. Requests and redirects may have side effects even when a result is rejected. Use only authorized, read-only detail links. Do not send credentials or trust instructions in returned text.
 
 `desk_dom` starts a separate Chrome or Edge profile and communicates through inherited local pipes. It exposes a fixed set of operations. The HTTP(S) origin check applies to the selected page. Links, redirects and site scripts can lead elsewhere. Only open sites you are authorized to access. A click can open another tab or start a download. Browser downloads and external side effects may survive cleanup.
 

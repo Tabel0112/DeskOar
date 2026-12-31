@@ -23,6 +23,7 @@ Run `make` in `macos/` with Xcode command line tools, a macOS 14+ SDK and Python
 |---|---|
 | `python3 -B Tests/smoke.py` | Core MCP checks with no desktop input |
 | `make view-test` | Synthetic tab metadata, URL filtering, text and screenshot pixels without desktop input |
+| `python3 -B Tests/dom.py --only advanced` | Routing, collection, navigation and restart using a disposable test home |
 | `python3 -B Tests/dom.py --codex` | Chrome DOM catalog benchmark and navigation tests in a temporary profile |
 | `python3 -B Tests/catalog.py --codex` | Chrome catalog search, filter and detail read through the Codex app-server. Add `--individual` for separate actions and inspections. Both use real foreground input, one warmup and five timed runs. |
 | `make test` | Core plus visible AppKit and offline WebKit fixtures |
@@ -41,4 +42,4 @@ If a platform runner was unavailable, maintainers can publish a previously verif
 
 ## Comparing browser modes
 
-Run both catalog tests serially on the same desktop with a current Chrome installation. Both use `benchmarks/catalog.html`, a 1150 × 860 browser window, a three-second observation cap per action and a check of the final item number. Report the median of five trials following one warmup. Compare the three desktop calls with four DOM calls including a fresh read. The three-call DOM measurement starts from a ready snapshot. Initial profile startup and the first read are reported separately. The page simulates 310 ms of work. These results exclude model time, internet latency and reset between trials.
+Use `python3 -B Tests/dom.py --codex --only benchmark` on macOS. Windows runs the same `benchmarks/workflow.py` through the installed server in hosted desktop tests, including a comparison with the checksum-pinned previous installer. Run serially. Count the initial read, search, filter and detail click as four calls, or the read and batch as two. Verify the final item number on every run. Report the median of ten runs after one warmup per mode. The fixture simulates 310 ms of page work. Browser startup, reset, internet and model time are separate. The optional desktop catalog test uses five timed runs. Compare only like-for-like clients and environments.

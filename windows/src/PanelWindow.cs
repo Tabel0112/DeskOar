@@ -91,6 +91,7 @@ namespace DeskOar
 
             var header=Row(26,32,22,20);
             header.AutoSize=false;
+            header.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             header.BackColor=ink;
             header.Padding=new Padding(28,16,24,16);
             var title=Line(19,Color.White,0,true);
@@ -102,11 +103,13 @@ namespace DeskOar
             platform.Text="Windows   /   v"+Protocol.Version;
             header.Controls.Add(platform);
             update=ActionButton(ink,Color.White);
-            update.Padding=new Padding(0,4,0,4);
+            update.AutoSize=false;
+            update.Padding=Padding.Empty;
             update.FlatAppearance.BorderColor=Color.FromArgb(100,132,157);
             header.Controls.Add(update);
             language=ActionButton(ink,Color.White);
-            language.Padding=new Padding(0,4,0,4);
+            language.AutoSize=false;
+            language.Padding=Padding.Empty;
             language.FlatAppearance.BorderColor=Color.FromArgb(100,132,157);
             header.Controls.Add(language);
             layout.Controls.Add(header);

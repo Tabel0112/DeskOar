@@ -196,7 +196,7 @@ static class HostedPanel
             if (!panel.HasExited && root!=null) {
                 Console.WriteLine("Notice: "+Notice());
                 foreach(Element item in root.FindAll(TreeScope.Descendants,Condition.TrueCondition))
-                    Console.WriteLine(item.Current.ControlType.ProgrammaticName+" "+item.Current.Name+" "+item.Current.IsEnabled);
+                    Console.WriteLine(item.Current.ControlType.ProgrammaticName+" "+item.Current.Name+" "+item.Current.IsEnabled+" "+item.Current.BoundingRectangle);
             }
             return 1;
         } finally {
