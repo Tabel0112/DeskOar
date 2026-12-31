@@ -13,7 +13,7 @@ namespace DeskOar
     // throwaway window can be written to. No mouse or keyboard events.
     internal sealed class Probe
     {
-        internal const int ToolCount=19;
+        internal const int ToolCount=20;
         public const string Sample="DeskOar 中文测试";
         readonly Process process;
         readonly StreamWriter input;

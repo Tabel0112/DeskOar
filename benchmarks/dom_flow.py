@@ -28,7 +28,7 @@ DEMO = """<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="googl
 <input aria-label="Mask" onfocus="this.style.webkitTextSecurity='disc'" oninput="other.textContent='wrong dispatch'">
 <select aria-label="Private choices"><option hidden selected data-private>never-disclose</option>
 <option>Long label with a lot of words in this particular choice and emoji 💡</option></select>
-<h3><button onclick="other.textContent='expanded'">Expand</button></h3>
+<h3><button onclick="other.textContent='expanded';other.animate([{opacity:0},{opacity:0}],80)">Expand</button></h3>
 <h2><a href="/catalog">Same tab</a></h2>
 <h2><a target="_blank" href="/catalog">New tab</a></h2>
 <form onsubmit="event.preventDefault();other.textContent='wrong dispatch'">
@@ -108,7 +108,9 @@ def exercise(c, origin, reject, browser='chrome', sample=True):
            snapshot=page['snapshot'],id=pick(page,'Mask'),text='stop before input')
     page=read(second,'DOM controls')
     assert 'wrong dispatch' not in str(page)
-    page=act(page,'click','expanded','Expand')
+    # Opacity changes without a DOM mutation when the animation ends.
+    page=act(page,'click','ExPaNdEd','Expand')
+    assert any(row['text']=='expanded' for row in page['items']),page
     page=act(page,'select',label='Private choices',
              text='Long label with a lot of words in this particular choice and emoji 💡')
     reject('ACTION_UNAVAILABLE',op='search',tab=second,expectedOrigin=origin,
@@ -125,8 +127,10 @@ def exercise(c, origin, reject, browser='chrome', sample=True):
     page=act(page,'select','filter Small','Filter',text='Small')
     page=act(page,'search','typing 星','Search box',query='星',submit='live')
     page=act(page,'search','submitted 1 星空','Search box',query='星空',submit='enter',expectedPrevious='星')
-    page=act(page,'click',label='Once',waitFor='never matches',waitMs=100)
+    page=act(page,'click',label='Once',waitFor='never-disclose',waitMs=100)
     assert not page['matched'] and 'single 2' in str(page),page
+    page=do('read',tab=second,expectedOrigin=origin,waitFor='single 2',waitMs=0)
+    assert page['matched'],page
     page=act(page,'click',label='Delay')
     time.sleep(.28)
     reject('TARGET_CHANGED',op='click',tab=second,expectedOrigin=origin,

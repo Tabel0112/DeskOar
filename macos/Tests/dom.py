@@ -1,15 +1,25 @@
 """Open an isolated Chrome process through the actual server. No personal profiles."""
 import argparse
+import tempfile
+import os
 import http.server
 import sys
 import threading
 from smoke import Client, ROOT
 sys.path.insert(0,str(ROOT.parent/'benchmarks'))
 from dom_flow import DEMO, exercise
+from workflow import PAGES, advanced, benchmark
 
 
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        path=self.path.split('?',1)[0]
+        if path in PAGES:
+            self.send_response(200)
+            self.send_header('Content-Type','text/html;charset=utf-8')
+            self.end_headers()
+            self.wfile.write(('<!doctype html><meta charset=utf-8>'+PAGES[path]).encode())
+            return
         if self.path=='/catalog':
             body=(ROOT.parent/'benchmarks/catalog.html').read_bytes()
         elif self.path.startswith('/controls?'):
@@ -28,7 +38,11 @@ class Page(http.server.BaseHTTPRequestHandler):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--codex',action='store_true')
+    parser.add_argument('--only',choices=['benchmark','advanced','existing'])
     args=parser.parse_args()
+    # The persistent-profile test must not reach the user's DeskOar profile.
+    home=tempfile.TemporaryDirectory(dir=ROOT/'bin')
+    os.environ['CFFIXED_USER_HOME']=os.path.realpath(home.name)
     c=Client(args.codex)
     def reject(code,**kwargs):
         state=c.call('desk_dom',reject=True,**kwargs).state
@@ -37,7 +51,11 @@ if __name__=='__main__':
         threading.Thread(target=http.serve_forever,daemon=True).start()
         try:
             c.connect()
-            exercise(c,'http://127.0.0.1:%d'%http.server_port,reject)
+            origin='http://127.0.0.1:%d'%http.server_port
+            if args.only in (None,'advanced'): advanced(c,origin,reject,persistent=not args.codex)
+            if args.only in (None,'benchmark'): benchmark(c,origin)
+            if args.only in (None,'existing'): exercise(c,origin,reject,sample=False)
         finally:
             c.close()
             http.shutdown()
+            home.cleanup()

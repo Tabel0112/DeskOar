@@ -51,7 +51,6 @@ namespace DeskOar
         [DllImport("kernel32.dll")] static extern bool UpdateProcThreadAttribute(IntPtr list,int flags,IntPtr key,IntPtr value,IntPtr size,IntPtr prev,IntPtr length);
         [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-        [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(SafeFileHandle handle,uint millis);
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern bool CreateDirectoryW(string path,IntPtr security);
 
         const int MaxMessage=2*1024*1024;
@@ -59,19 +58,83 @@ namespace DeskOar
         readonly byte[] buffer=new byte[16384];
         int start,end,sequence;
         AnonymousPipeServerStream send,receive;
-        SafeFileHandle job,process;
+        sealed class ProcessWait : WaitHandle
+        {
+            internal ProcessWait(IntPtr handle) { SafeWaitHandle=new SafeWaitHandle(handle,true); }
+        }
+        SafeFileHandle job;
+        ProcessWait process;
+        RegisteredWaitHandle exitMonitor;
+        readonly object leaseGuard=new object();
         internal string Profile { get; private set; }
-        internal bool Running => process!=null && WaitForSingleObject(process,0)==258; // WAIT_TIMEOUT
+        internal string Mode { get; private set; }
+        FileStream lease;
+        internal bool Running => process!=null && !process.WaitOne(0);
 
-        internal void Launch(string executable,Action check)
+        // A browser may quit while its MCP client remains idle. The wait only
+        // releases this pipe's lease; session and CDP state stay on the owner thread.
+        void ReleaseProfile()
+        {
+            lock (leaseGuard) {
+                try { lease?.Dispose(); } catch {}
+                lease=null;
+            }
+        }
+
+        static void CheckDirectory(string path)
+        {
+            for (var dir=new DirectoryInfo(path);dir!=null;dir=dir.Parent)
+                if ((File.GetAttributes(dir.FullName)&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)
+                    throw new IOException();
+        }
+
+        internal void VerifyProfile()
+        {
+            CheckDirectory(Path.Combine(Profile,"Default"));
+        }
+
+        void AcquireProfile(string local,string browser)
+        {
+            try {
+                CheckDirectory(local);
+                var dir=local;
+                foreach (var part in new[]{"DeskOar","Profiles",browser}) {
+                    dir=Path.Combine(dir,part);
+                    Directory.CreateDirectory(dir);
+                    CheckDirectory(dir);
+                }
+                foreach (var name in new[]{"Default","Local State",".deskoar.lock"}) {
+                    try {
+                        var attrs=File.GetAttributes(Path.Combine(dir,name));
+                        if ((attrs&FileAttributes.ReparsePoint)!=0 ||
+                            ((attrs&FileAttributes.Directory)!=0)!=(name=="Default")) throw new IOException();
+                    } catch (FileNotFoundException) {}
+                }
+                lease=new FileStream(Path.Combine(dir,".deskoar.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+                Profile=dir;
+            } catch (IOException e) when ((e.HResult&0xFFFF)==32) {
+                throw new DeskError("PROFILE_IN_USE","Another DeskOar session owns this profile. Close it or use a temporary profile.");
+            } catch {
+                throw new DeskError("PROFILE_UNAVAILABLE","Cannot verify the dedicated DeskOar profile. Check folder permissions or use a temporary profile.");
+            }
+        }
+
+        internal void Launch(string executable,string browser,string mode,Action check)
         {
             string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (local.Length<3 || local[1]!=':' || local[2]!='\\') throw new IOException();
-            var temp=Path.Combine(local,"Temp");
-            Directory.CreateDirectory(temp);
-            string profile=Path.Combine(temp,"DeskOar-"+Guid.NewGuid().ToString("N"));
-            if (!CreateDirectoryW(profile,IntPtr.Zero)) throw new IOException();
-            Profile=profile;
+            Mode=mode;
+            if (mode=="persistent") AcquireProfile(local,browser);
+            else {
+                if (mode!="temporary") throw new DeskError("INVALID_ARGUMENT","Invalid profile.");
+                var temp=Path.Combine(local,"Temp");
+                Directory.CreateDirectory(temp);
+                CheckDirectory(temp);
+                string path=Path.Combine(temp,"DeskOar-"+Guid.NewGuid().ToString("N"));
+                if (!CreateDirectoryW(path,IntPtr.Zero)) throw new IOException();
+                Profile=path;
+            }
+            string profile=Profile;
             job=CreateJobObjectW(IntPtr.Zero,IntPtr.Zero);
             var limits=new JobLimits { Flags=0x2000 }; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             if (job.IsInvalid || !SetInformationJobObject(job,9,ref limits,Marshal.SizeOf(typeof(JobLimits))))
@@ -86,7 +149,7 @@ namespace DeskOar
                 .Append(profile).Append("\" --remote-debugging-pipe --remote-debugging-io-pipes=")
                 .Append(unchecked((uint)read.ToInt64()).ToString(CultureInfo.InvariantCulture)).Append(',')
                 .Append(unchecked((uint)write.ToInt64()).ToString(CultureInfo.InvariantCulture))
-                .Append(" --enable-automation --disable-sync --no-first-run --no-default-browser-check")
+                .Append(" --profile-directory=Default --enable-automation --disable-sync --no-first-run --no-default-browser-check")
                 .Append(" --disable-background-networking --window-size=1150,860 about:blank");
 
             IntPtr bytes=IntPtr.Zero;
@@ -111,8 +174,10 @@ namespace DeskOar
                 check();
                 if (!CreateProcessW(executable,command,IntPtr.Zero,IntPtr.Zero,true,0x80000,IntPtr.Zero,
                         Path.GetDirectoryName(executable),ref startup,out var created)) throw new IOException();
-                process=new SafeFileHandle(created.Process,true);
+                process=new ProcessWait(created.Process);
                 CloseHandle(created.Thread);
+                if (lease!=null)
+                    exitMonitor=ThreadPool.RegisterWaitForSingleObject(process,(_,expired)=>ReleaseProfile(),null,Timeout.Infinite,true);
             } finally {
                 if (initialized) DeleteProcThreadAttributeList(attributes);
                 Marshal.FreeHGlobal(handles);
@@ -182,10 +247,15 @@ namespace DeskOar
             // Let Chrome observe pipe EOF before closing the whole job.
             try { send?.Dispose(); } catch {}
             try { receive?.Dispose(); } catch {}
-            try { if (process!=null) WaitForSingleObject(process,350); } catch {}
+            try { process?.WaitOne(Mode=="persistent" ? 2000 : 350); } catch {}
             try { job?.Dispose(); } catch {}
             try {
-                if (Profile!=null && (process==null || WaitForSingleObject(process,500)==0) &&
+                bool stopped=process==null || process.WaitOne(500);
+                if (stopped || exitMonitor==null) {
+                    exitMonitor?.Unregister(null);
+                    ReleaseProfile();
+                }
+                if (Mode=="temporary" && Profile!=null && stopped &&
                     (File.GetAttributes(Profile)&FileAttributes.ReparsePoint)==0)
                     Directory.Delete(Profile,true);
             } catch {} // Locked profile or unexpected links: leave it in Temp.

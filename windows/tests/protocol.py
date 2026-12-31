@@ -90,7 +90,7 @@ def protocol(c):
     assert c.rpc("ping") == {}
     params = dict(protocolVersion="future", capabilities={}, clientInfo=dict(name="offline", version="1"))
     result = c.rpc("initialize", params)
-    assert result["serverInfo"] == dict(name="deskoar-windows", version="0.9.0")
+    assert result["serverInfo"] == dict(name="deskoar-windows", version="0.10.0")
     assert result["protocolVersion"] == "2025-11-25"
     c.send("notifications/initialized", {})
     c.rpc("initialize", params, -32602)
@@ -98,8 +98,8 @@ def protocol(c):
     c.rpc("tools/call", dict(name="missing"), -32602)
     c.rpc("tools/call", dict(name="status", arguments=None), -32602)
     tools = c.rpc("tools/list")["tools"]
-    expected = {"desk_" + k for k in "apps open_app open_url search windows focus inspect dom action batch screenshot click_at scroll type key release stop resume".split()}
-    assert len(tools) == 19 and {t["name"] for t in tools} == expected | {"status"}
+    expected = {"desk_" + k for k in "apps open_app open_url search windows focus inspect dom route action batch screenshot click_at scroll type key release stop resume".split()}
+    assert len(tools) == 20 and {t["name"] for t in tools} == expected | {"status"}
     for t in tools:
         schema = t["inputSchema"]
         assert schema["additionalProperties"] is False and isinstance(schema["required"], list)
@@ -114,7 +114,7 @@ def protocol(c):
     assert steps["items"]["additionalProperties"] is False
     status = c.call("status")
     local = status.get("localPaused", False)
-    assert status["version"] == "0.9.0" and status["profile"] == "core" and status["paused"] is local
+    assert status["version"] == "0.10.0" and status["profile"] == "core" and status["paused"] is local
     assert c.call("desk_stop")["paused"] and c.call("status")["paused"]
     c.call("desk_apps", "PAUSED")
     c.call("desk_dom", "PAUSED", op="tabs")

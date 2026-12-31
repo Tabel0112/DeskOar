@@ -3,7 +3,7 @@ import Foundation
 
 // One deadline covers the entire operation, even if Chrome keeps sending events.
 final class DomRequest: @unchecked Sendable {
-    private let deadline = DispatchTime.now() + .seconds(15)
+    let deadline = DispatchTime.now() + .seconds(20)
     private let lock = NSLock()
     private var cancelled = false
     // Confined to the worker queue. Observation may fail after a write was
@@ -22,7 +22,10 @@ final class DomRequest: @unchecked Sendable {
 final class DomPipe {
     enum Failure: Error { case closed, timeout, malformed }
     let browser: String
+    let profileMode: String
     private let profile: URL
+    private let lease: Int32
+    var defaultProfile: String { profile.appendingPathComponent("Default").path }
     let pid: pid_t
     private let profileIdentity: stat
     private let input, output: Int32
@@ -30,7 +33,42 @@ final class DomPipe {
     private var pending = Data()
     private let limit = 4 * 1024 * 1024
 
-    init(_ browser: String, _ request: DomRequest) throws {
+    private static func persistentProfile(_ browser: String) throws -> (URL, Int32) {
+        let unsafe = NativeError("Cannot verify the dedicated DeskOar profile. Check folder permissions or use a temporary profile.", code:"PROFILE_UNAVAILABLE")
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let root = home.appendingPathComponent("Library/Application Support/DeskOar/Profiles/\(browser)")
+        var path = ""
+        var info = stat()
+        for component in root.pathComponents.dropFirst() {
+            path += "/" + component
+            if lstat(path, &info) != 0 {
+                guard errno == ENOENT, mkdir(path, 0o700) == 0, lstat(path, &info) == 0 else { throw unsafe }
+            }
+            guard info.st_mode & S_IFMT == S_IFDIR else { throw unsafe }
+        }
+        guard info.st_uid == geteuid(), info.st_mode & 0o077 == 0 else { throw unsafe }
+        // Lock the directory itself. A stale marker must never block recovery.
+        let fd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw unsafe }
+        do {
+            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+                throw NativeError("Another DeskOar session owns this profile. Close it or use a temporary profile.", code:"PROFILE_IN_USE")
+            }
+            for item in ["Default","Local State"] {
+                let file = root.appendingPathComponent(item)
+                if lstat(file.path, &info) == 0 {
+                    guard info.st_mode & S_IFMT == (item == "Default" ? S_IFDIR : S_IFREG),
+                          info.st_uid == geteuid() else { throw unsafe }
+                } else if errno != ENOENT { throw unsafe }
+            }
+            return (root, fd)
+        } catch {
+            Darwin.close(fd)
+            throw error
+        }
+    }
+
+    init(_ browser: String, _ mode: String, _ request: DomRequest) throws {
         let name: String
         switch browser {
         case "chrome": name = "Google Chrome"
@@ -43,9 +81,17 @@ final class DomPipe {
         }
 
         let unavailable = NativeError("Cannot start isolated \(name).", code:"BROWSER_UNAVAILABLE")
-        var path = Array(FileManager.default.temporaryDirectory.appendingPathComponent("DeskOar-XXXXXX").path.utf8CString)
-        guard mkdtemp(&path) != nil else { throw unavailable }
-        let directory = URL(fileURLWithPath: String(cString: path), isDirectory: true)
+        let directory: URL
+        let lock: Int32
+        if mode == "persistent" {
+            (directory, lock) = try Self.persistentProfile(browser)
+        } else {
+            guard mode == "temporary" else { throw NativeError("Invalid profile.", code:"INVALID_ARGUMENT") }
+            var path = Array(FileManager.default.temporaryDirectory.appendingPathComponent("DeskOar-XXXXXX").path.utf8CString)
+            guard mkdtemp(&path) != nil else { throw unavailable }
+            directory = URL(fileURLWithPath: String(cString: path), isDirectory: true)
+            lock = -1
+        }
         var started = false
         var toChild: [Int32] = [-1,-1], fromChild: [Int32] = [-1,-1]
         defer {
@@ -54,7 +100,7 @@ final class DomPipe {
             if !started {
                 Darwin.close(toChild[1])
                 Darwin.close(fromChild[0])
-                try? FileManager.default.removeItem(at: directory)
+                if lock >= 0 { Darwin.close(lock) } else { try? FileManager.default.removeItem(at: directory) }
             }
         }
         var identity = stat()
@@ -78,7 +124,7 @@ final class DomPipe {
             guard posix_spawn_file_actions_addopen(&actions, fd, "/dev/null", O_RDWR, 0) == 0 else { throw unavailable }
         }
         let args = [executable, "--user-data-dir=\(directory.path)", "--remote-debugging-pipe",
-                    "--enable-automation", "--disable-sync", "--no-first-run", "--no-default-browser-check",
+                    "--profile-directory=Default", "--enable-automation", "--disable-sync", "--no-first-run", "--no-default-browser-check",
                     "--disable-background-networking", "--window-size=1150,860", "about:blank"]
         let allowed = ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "PATH"]
         let env = ProcessInfo.processInfo.environment.filter { allowed.contains($0.key) }.map { "\($0)=\($1)" }
@@ -92,6 +138,8 @@ final class DomPipe {
         started = true
         self.browser = browser
         profile = directory
+        profileMode = mode
+        lease = lock
         profileIdentity = identity
         pid = child
         output = toChild[1]
@@ -109,8 +157,10 @@ final class DomPipe {
     func verifyProfile() throws {
         let directory = profile.appendingPathComponent("Default")
         let values = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values?.isDirectory == true, values?.isSymbolicLink == false else {
-            throw NativeError("Cannot verify a temporary browser profile.", code:"BROWSER_UNAVAILABLE")
+        var current = stat()
+        guard lstat(profile.path, &current) == 0, current.st_dev == profileIdentity.st_dev,
+              current.st_ino == profileIdentity.st_ino, values?.isDirectory == true, values?.isSymbolicLink == false else {
+            throw NativeError("Cannot verify an isolated browser profile.", code:"BROWSER_UNAVAILABLE")
         }
     }
 
@@ -118,7 +168,8 @@ final class DomPipe {
         defer {
             // If the profile was moved or replaced, leave the new occupant alone.
             var current = stat()
-            if lstat(profile.path, &current) == 0, current.st_dev == profileIdentity.st_dev,
+            if lease >= 0 { Darwin.close(lease) }
+            else if lstat(profile.path, &current) == 0, current.st_dev == profileIdentity.st_dev,
                current.st_ino == profileIdentity.st_ino {
                 try? FileManager.default.removeItem(at: profile)
             }
@@ -129,7 +180,7 @@ final class DomPipe {
         Darwin.close(output)
         Darwin.close(input)
         for signal in [SIGTERM, SIGKILL] {
-            for _ in 0..<40 {
+            for _ in 0..<(lease >= 0 ? 100 : 40) {
                 let result = waitpid(pid, nil, WNOHANG)
                 if result == pid || (result < 0 && errno == ECHILD) { return }
                 usleep(20_000)

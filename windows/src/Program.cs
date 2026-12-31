@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("DeskOar for Windows")]
 [assembly: AssemblyDescription("DeskOar local desktop tools for Windows")]
 [assembly: AssemblyProduct("DeskOar for Windows")]
-[assembly: AssemblyVersion("0.9.0.0")]
-[assembly: AssemblyFileVersion("0.9.0.0")]
+[assembly: AssemblyVersion("0.10.0.0")]
+[assembly: AssemblyFileVersion("0.10.0.0")]
 [assembly: ComVisible(false)]
 
 namespace DeskOar
@@ -25,22 +25,24 @@ namespace DeskOar
                 finally { gate.Shutdown(); }
                 return 0;
             }
-            if (args.Length != 0 || Environment.OSVersion.Platform != PlatformID.Win32NT) return 2;
-            var thread = new Thread(RunPanel);
+            bool update=args.Length==3 && args[0]=="--update-from" && (args[2]=="zh" || args[2]=="en") &&
+                ReleaseUpdate.IsOlder(args[1],Protocol.Version);
+            if ((!update && args.Length != 0) || Environment.OSVersion.Platform != PlatformID.Win32NT) return 2;
+            var thread = new Thread(()=>RunPanel(update ? args : null));
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
             thread.Join();
             return 0;
         }
-        static void RunPanel()
+        static void RunPanel(string[] update)
         {
-            bool chinese=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="zh";
+            bool chinese=update!=null ? update[2]=="zh" : System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="zh";
             try {
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 using (var mutex=new Mutex(false,@"Local\MacDesk.Windows.Panel.01")) {
                     try {
-                        if (!mutex.WaitOne(0)) {
+                        if (!mutex.WaitOne(update==null ? 0 : 15000)) {
                             MessageBox.Show(chinese
                                 ? "控制台已打开。如需升级，请先关闭已打开的控制台，再双击新版安装包。"
                                 : "A control panel is already open. To upgrade, close that panel and reopen this installer.",
@@ -48,7 +50,7 @@ namespace DeskOar
                             return;
                         }
                     } catch (AbandonedMutexException) {}
-                    try { Application.Run(new PanelWindow()); }
+                    try { Application.Run(new PanelWindow(chinese,update?[1])); }
                     finally { mutex.ReleaseMutex(); }
                 }
             } catch (Exception ex) { MessageBox.Show(ex.Message,chinese ? "DeskOar 启动失败" : "DeskOar could not start"); }
@@ -87,6 +89,8 @@ namespace DeskOar
         public static readonly string V71Permit = Path.Combine(Home,"desktop-0.7.1.permit");
         public static readonly string V80Installed = Path.Combine(Home,"DeskOar-0.8.0.exe");
         public static readonly string V80Permit = Path.Combine(Home,"desktop-0.8.0.permit");
+        public static readonly string V90Installed = Path.Combine(Home,"DeskOar-0.9.0.exe");
+        public static readonly string V90Permit = Path.Combine(Home,"desktop-0.9.0.permit");
         public static readonly string Installed = Path.Combine(Home,"DeskOar-"+Version+".exe");
         public static readonly string Permit = Path.Combine(Home,"desktop-"+Version+".permit");
         // The managed command is absolute. A client can supply different profile

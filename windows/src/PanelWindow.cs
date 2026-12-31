@@ -15,13 +15,13 @@ namespace DeskOar
         static extern bool SetProp(IntPtr hwnd,string name,IntPtr value);
         readonly Label status, registration, guidance;
         readonly TextBox message;
-        readonly Button main, pause, remove, test, language;
+        readonly Button main, pause, remove, test, language, update;
         readonly CheckBox timed;
         readonly Timer timer = new Timer { Interval=1500 };
         static readonly Color ink=Color.FromArgb(16,36,58), accent=Color.FromArgb(8,120,104),
             coral=Color.FromArgb(183,60,49), muted=Color.FromArgb(65,85,103);
         bool installed, active, testing, upgrading, busy, checking, known, any, readable, checkedOnce;
-        bool chinese=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="zh";
+        bool chinese;
         bool CanStart => ClientCheck.CanStart(known,readable,installed,upgrading,active,any);
         int revision;
         readonly PanelAccess access=new PanelAccess();
@@ -69,8 +69,9 @@ namespace DeskOar
             return b;
         }
 
-        public PanelWindow()
+        public PanelWindow(bool chinese,string previousVersion)
         {
+            this.chinese=chinese;
             SuspendLayout();
             AutoScaleDimensions=new SizeF(96,96);
             AutoScaleMode=AutoScaleMode.Dpi;
@@ -87,7 +88,7 @@ namespace DeskOar
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             Controls.Add(layout);
 
-            var header=Row(78,22);
+            var header=Row(58,22,20);
             header.BackColor=ink;
             header.Padding=new Padding(28,16,24,16);
             var title=Line(19,Color.White,0,true);
@@ -100,6 +101,10 @@ namespace DeskOar
             platform.Text="Windows   /   v"+Protocol.Version;
             brand.Controls.Add(platform);
             header.Controls.Add(brand);
+            update=ActionButton(ink,Color.White);
+            update.Padding=new Padding(0,4,0,4);
+            update.FlatAppearance.BorderColor=Color.FromArgb(100,132,157);
+            header.Controls.Add(update);
             language=ActionButton(ink,Color.White);
             language.Padding=new Padding(0,4,0,4);
             language.FlatAppearance.BorderColor=Color.FromArgb(100,132,157);
@@ -133,13 +138,18 @@ namespace DeskOar
             layout.Controls.Add(note);
             Translate();
 
+            update.Click+=async (s,e)=>await UpdateRelease(null);
             language.Click+=(s,e)=>{ chinese=!chinese; Translate(); };
             pause.Click+=(s,e)=>PauseNow();
             main.Click+=async (s,e)=>await EnableOrRefresh();
             remove.Click+=(s,e)=>Remove();
             test.Click+=async (s,e)=>await SelfTest();
             timer.Tick+=async (s,e)=>await CheckInstallation();
-            Shown+=async (s,e)=>{ timer.Start(); await CheckInstallation(); };
+            Shown+=async (s,e)=>{
+                timer.Start();
+                if (previousVersion==null) await CheckInstallation();
+                else await UpdateRelease(previousVersion);
+            };
             FormClosing+=(s,e)=>{
                 if (busy && e.CloseReason==CloseReason.UserClosing) {
                     e.Cancel=true;
@@ -154,6 +164,7 @@ namespace DeskOar
         void Translate()
         {
             Text="DeskOar   ·   "+Local("Windows 控制面板","Windows control panel");
+            update.Text=Local("一键更新","Update");
             language.Text=Local("English","简体中文");
             guidance.Text=Local("启用后，Codex 可读取窗口、截图并操作键鼠。请只授权可信任务。\n关闭面板不会暂停桌面控制。",
                 "Codex can read windows, take screenshots and control your mouse and keyboard. Only allow trusted tasks. Closing this panel leaves access unchanged.");
@@ -216,6 +227,7 @@ namespace DeskOar
             test.Text=testing ? Local("自检中…","Testing…") : Local("自检","Self-test");
             test.Enabled=!blocked && known && current;
             remove.Enabled=!blocked && known && installed;
+            update.Enabled=!blocked && known && installed && readable;
         }
 
         async Task CheckInstallation()
@@ -240,6 +252,53 @@ namespace DeskOar
                 checking=false;
                 checkedOnce=true;
                 if (!IsDisposed) RefreshAccess();
+            }
+        }
+
+        // Download only on a local button click. The new panel takes over
+        // after the old one releases its mutex. Neither path grants access.
+        async Task UpdateRelease(string previousVersion)
+        {
+            if (busy || testing) return;
+            busy=true;
+            revision++;
+            RefreshAccess();
+            try {
+                if (previousVersion==null) {
+                    Notice("正在从 GitHub 检查并验证新版。安装更新会暂停桌面控制。",
+                        "Checking GitHub for a verified update. Installing it will pause desktop control.");
+                    bool zh=chinese;
+                    using (var next=await Task.Run(()=>ReleaseUpdate.Start(Paths.Home,Protocol.Version,zh,()=>Installation.Installed))) {
+                        if (IsDisposed) return;
+                        if (next!=null) {
+                            busy=false;
+                            Close();
+                            return;
+                        }
+                    }
+                    Notice("未发现更新。","No newer release available.");
+                } else {
+                    Notice("正在更新，仍可立即暂停。","Updating DeskOar. You can still pause now.");
+                    string result=await Task.Run(()=>Installation.FinishUpdate(previousVersion));
+                    if (IsDisposed) return;
+                    string version="v"+Protocol.Version;
+                    bool link=result.Contains("快捷方式");
+                    Notice("已更新至 "+version+"。桌面控制已暂停。需要时请启用并重启客户端。"+
+                        (link ? "快捷方式未更新，请使用新版安装包。":""),
+                        "Updated to "+version+". Desktop control is paused. Enable when ready and restart your client."+
+                        (link ? " Shortcut unchanged. Reopen the new installer.":""));
+                }
+            } catch(Exception error) {
+                if (!IsDisposed) {
+                    if (previousVersion==null)
+                        Notice("无法检查、验证或启动新版。请重试或从 GitHub Releases 手动更新。",
+                            "Could not check, verify or start the update. Retry or use the installer from GitHub Releases.",true);
+                    else Notice("更新未完成，请核对授权和配置。"+error.Message,
+                        "Update incomplete. Check access and settings, then reopen the installer. "+error.Message,true);
+                }
+            } finally {
+                busy=false;
+                if (!IsDisposed) await CheckInstallation();
             }
         }
 

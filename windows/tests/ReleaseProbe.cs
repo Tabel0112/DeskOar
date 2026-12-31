@@ -21,11 +21,11 @@ static class ReleaseProbe
         string F(string key)=>(string)paths.GetField(key).GetValue(null);
         var target=F("Installed");
         var config=(string)paths.GetProperty("Config").GetValue(null);
-        foreach(var path in new[]{target,config,F("Home"),F("Permit"),F("V13Permit"),F("V14Permit"),F("V15Permit"),F("V16Permit"),F("V17Permit"),F("V20Permit"),F("V30Permit"),F("V31Permit"),F("V60Permit"),F("V70Permit"),F("V71Permit"),F("V80Permit"),F("LegacyPermit")})
+        foreach(var path in new[]{target,config,F("Home"),F("Permit"),F("V13Permit"),F("V14Permit"),F("V15Permit"),F("V16Permit"),F("V17Permit"),F("V20Permit"),F("V30Permit"),F("V31Permit"),F("V60Permit"),F("V70Permit"),F("V71Permit"),F("V80Permit"),F("V90Permit"),F("LegacyPermit")})
             Require(Path.GetFullPath(path).StartsWith(root));
-        Require(Path.GetFileName(target)=="DeskOar-0.9.0.exe");
-        Require(Path.GetFileName(F("Permit"))=="desktop-0.9.0.permit");
-        Require(asm.GetName().Version==new Version(0,9,0,0));
+        Require(Path.GetFileName(target)=="DeskOar-0.10.0.exe");
+        Require(Path.GetFileName(F("Permit"))=="desktop-0.10.0.permit");
+        Require(asm.GetName().Version==new Version(0,10,0,0));
         if(args[2]=="pause") { T("LocalGate").GetMethod("PauseAll",flags).Invoke(null,null); return; }
         var client=T("ClientCheck");
         var state=new object[]{null,null};
@@ -47,6 +47,6 @@ static class ReleaseProbe
         var activation=(Task<bool>)access.GetType().GetMethod("EnableVerified",BindingFlags.NonPublic|BindingFlags.Instance)
             .Invoke(access,new object[]{0,args[2]=="timed",verify});
         Require(activation.GetAwaiter().GetResult());
-        Require(File.ReadAllText(F("Permit")).StartsWith("v90|",StringComparison.Ordinal));
+        Require(File.ReadAllText(F("Permit")).StartsWith("v100|",StringComparison.Ordinal));
     }
 }

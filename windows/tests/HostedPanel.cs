@@ -1,6 +1,7 @@
 // Run only on a disposable Windows CI desktop. Drive the packaged application
 // from another process, using only the controls a user sees.
 using System;
+using DeskOar;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -37,6 +38,51 @@ static class HostedPanel
         Wait(name,()=>Find(name)?.Current.IsEnabled==true);
         ((InvokePattern)Find(name).GetCurrentPattern(InvokePattern.Pattern)).Invoke();
     }
+    static void TestHandoff(string home,string config,string shortcut) {
+        // 0.9 has no update button. Simulate its managed registration with
+        // the real published file, then use the production staging and UI.
+        var old=Path.Combine(home,"DeskOar-0.9.0.exe");
+        var target=Path.Combine(home,"DeskOar-0.10.0.exe");
+        var settings=Path.Combine(config,"config.toml");
+        var permit=Path.Combine(home,"desktop-0.9.0.permit");
+        Directory.CreateDirectory(home);
+        File.Copy("build/DeskOar-Windows-0.9.0-Setup.exe",old);
+        string initial="# keep me\r\n"+new Registration(settings,old).Block().Replace("timeout_sec = 30","timeout_sec = 60");
+        File.WriteAllText(settings,initial);
+        using (var id=System.Security.Principal.WindowsIdentity.GetCurrent())
+            File.WriteAllText(permit,"v90|"+id.User.Value+"|"+permit+"|"+DateTime.UtcNow.AddMinutes(20).Ticks);
+        using (var baseline=Process.Start(new ProcessStartInfo("python","-B tests/hosted_desktop.py --baseline") {UseShellExecute=false})) {
+            if (!baseline.WaitForExit(75000) || baseline.ExitCode!=0) throw new Exception("Previous version benchmark failed");
+        }
+        var fixture=new ReleaseFixture();
+        var originalPanel=panel;
+        root=null;
+        using (var mutex=new Mutex(false,@"Local\MacDesk.Windows.Panel.01")) {
+            if (!mutex.WaitOne(1000)) throw new Exception("Original panel has not released mutex");
+            panel=ReleaseUpdate.Start(home,"0.9.0",false,()=>File.ReadAllText(settings)==initial,
+                fixture.Read,info=>{
+                    info.EnvironmentVariables["CODEX_HOME"]=config;
+                    return Process.Start(info);
+                });
+            originalPanel.Dispose();
+            Thread.Sleep(500);
+            mutex.ReleaseMutex();
+        }
+        Wait("updated panel",()=>{ panel.Refresh(); return panel.MainWindowHandle!=IntPtr.Zero; });
+        root=Element.FromHandle(panel.MainWindowHandle);
+        Wait("paused after update",()=>Notice().StartsWith("Updated to v0.10.0") && Find("Enable")?.Current.IsEnabled==true);
+        if (Find("Update")?.Current.IsEnabled!=true || Find("Desktop control is paused")==null ||
+            File.ReadAllText(settings)!=initial.Replace("DeskOar-0.9.0.exe","DeskOar-0.10.0.exe") ||
+            File.Exists(permit) || File.Exists(Path.Combine(home,"desktop-0.10.0.permit")) ||
+            !File.Exists(shortcut) || !File.Exists(target) || !File.Exists(old))
+            throw new Exception("Update failed to preserve configuration or pause");
+        Click("简体中文");
+        Wait("translated updater",()=>Find("一键更新")?.Current.IsEnabled==true);
+        panel.CloseMainWindow();
+        if (!panel.WaitForExit(10000)) throw new Exception("Updated panel did not close");
+        Console.WriteLine("PASS verified handoff from simulated 0.9 registration, preserved timeout, paused and translated");
+    }
+
     [MTAThread]
     static int Main(string[] args) {
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
@@ -93,8 +139,9 @@ static class HostedPanel
             Console.WriteLine("Shortcut present: "+linked);
             var settings=Path.Combine(config,"config.toml");
             if (!File.ReadAllText(settings).Contains("[mcp_servers.deskoar]")) throw new Exception("Missing DeskOar settings");
-            if (!File.Exists(Path.Combine(home,"desktop-0.9.0.permit"))) throw new Exception("Missing permit");
+            if (!File.Exists(Path.Combine(home,"desktop-0.10.0.permit"))) throw new Exception("Missing permit");
             if (Find("Self-test")?.Current.IsEnabled!=true) throw new Exception("Self-test disabled");
+            Wait("update button",()=>Find("Update")?.Current.IsEnabled==true);
             Click("Self-test");
             Wait("search readback",()=>Notice().StartsWith("Self-test "));
             Console.WriteLine(Notice());
@@ -128,6 +175,7 @@ static class HostedPanel
                 throw new Exception("Codex registration was not removed");
             if (!linked) throw new Exception("Missing shortcut");
             Console.WriteLine("PASS language switch, global pause and native uninstall");
+            TestHandoff(home,config,shortcut);
             return 0;
         } catch(Exception e) {
             Console.Error.WriteLine(e);

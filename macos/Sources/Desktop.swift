@@ -57,7 +57,7 @@ import ApplicationServices
         observed("desk_key", "Send one key to the focused window. Optional modifiers are cmd, shift, option, ctrl joined with +. Shortcuts and Return can change or submit data.",
              ["snapshot":token,"key":["type":"string","enum":DesktopInput.keys],
               "modifiers":["type":"string","minLength":1,"maxLength":32]], optional:["modifiers"]),
-        Tool("desk_release", "Forget desktop handles and close the temporary DOM browser only.")
+        Tool("desk_release", "Forget desktop handles and close the managed browser only.")
     ]
 }
 

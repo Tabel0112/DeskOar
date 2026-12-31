@@ -1,7 +1,12 @@
 // Evaluated in a named, isolated world of the selected main frame. This is a
 // fixed function. Callers supply validated data only, never script or selectors.
 async function deskOar(args) {
-  const {op, snapshot, id, waitFor, limit = 100} = args;
+  const {op, snapshot, limit = 100} = args;
+  const startedAt=performance.now(), budget=startedAt+12000;
+  const extracting=op==='extract' || op==='collect';
+  const multi=op==='batch' || op==='collect';
+  let scans=0;
+  const result=data=>({...data,elapsedMs:Math.round(performance.now()-startedAt),scans});
   const fail = (code, message) => { throw {code, message}; };
   const changed = () => fail('TARGET_CHANGED', 'The page or control changed. Read again.');
   const unavailable = () => fail('ACTION_UNAVAILABLE', 'Select a unique, enabled, visible control with a listed action.');
@@ -20,17 +25,24 @@ async function deskOar(args) {
     };
     current();
     if (!globalThis.__deskOar) {
-      globalThis.__deskOar = {};
+      globalThis.__deskOar = {revision:0};
+      const invalidate=()=>{ globalThis.__deskOar.revision++; delete globalThis.__deskOar.last; };
       for (const event of ['visibilitychange','pagehide','popstate','hashchange'])
-        addEventListener(event, () => { delete globalThis.__deskOar.last; }, true);
+        addEventListener(event,invalidate,true);
+      globalThis.navigation?.addEventListener('navigate',invalidate);
     }
     const session = globalThis.__deskOar;
     const before = session.last;
     delete session.last;
-    const href = location.href;
-    const clean = value => String(value || '').replace(/[\p{Cc}\p{Cf}]/gu,' ')
+    const href=location.href, root=document.documentElement, revision=++session.revision;
+    function sameDocument() {
+      current();
+      if (href!==location.href || root!==document.documentElement || revision!==session.revision) changed();
+      if (performance.now()>=budget) fail('TIME_LIMIT','Read the page again.');
+    }
+    const clean = (value,max=256) => String(value || '').replace(/[\p{Cc}\p{Cf}]/gu,' ')
       .replace(/(?:[a-z]+:\/\/|www\.)\S+|\S*\?\S+|\S*(?:\.|:|localhost)\S*#\S+/gi,'[url]').replace(/\s+/gu,' ').trim()
-      .slice(0,256).replace(/[\ud800-\udbff]$/,'');
+      .slice(0,max).replace(/[\ud800-\udbff]$/,'');
     const blocked = 'script,style,template,iframe,object,embed,canvas,video,svg,dialog:not([open]),'+
       '[hidden],[inert],[aria-hidden="true" i],[contenteditable],[data-private],[data-sensitive],'+
       '[role="textbox"]:not(input):not(textarea),[role="combobox"]:not(input):not(select)';
@@ -101,20 +113,104 @@ async function deskOar(args) {
         e.formAction,e.formMethod,e.formTarget,e.formEnctype,e.formNoValidate,e.multiple,
         e.getAttribute('aria-checked'),e.getAttribute('aria-selected')];
     }
+    // Only retain headers seen during this scroll, keyed by the actual table.
+    const scrollHeaders=op==='collect' && !args.nextLabel ? new WeakMap() : null;
+    // Group only text fragments that passed the same viewport and clipping
+    // checks as a read. Never use innerText, form values or href as row data.
+    function recordBuilder() {
+      const row='tr,[role=row]';
+      const container=row+',li,[role=listitem],article,[role=article],.card,.product,.item,[data-card]';
+      const cell='td,th,[role=cell],[role=gridcell],[role=columnheader],[role=rowheader]';
+      const groups=new Map(), headers=new Map();
+      const columns=args.columns || [];
+      const normalize=s=>s.trim().replace(/[:：]$/,'').trim().toLowerCase();
+      function group(e) {
+        const owner=e.closest(row) || e.closest(container) || document.body;
+        if (!groups.has(owner)) groups.set(owner,{parts:[],cells:new Map(),links:[]});
+        return groups.get(owner);
+      }
+      function text(e,value) {
+        const g=group(e);
+        if (g.parts.length>=128) return;
+        g.parts.push(value);
+        if (!g.heading && e.closest('h1,h2,h3,h4,h5,h6,[role=heading]')) g.heading=value;
+        const c=e.closest(cell);
+        if (c) g.cells.set(c,clean((g.cells.get(c)||'')+' '+value));
+      }
+      function finish() {
+        const rows=[];
+        for (const [owner,g] of groups) {
+          if (!g.parts.length || (owner===document.body && groups.size>1)) continue;
+          const fields=Object.create(null);
+          function put(key,value) {
+            if (!key || !value || key.length>64 || Object.keys(fields).length>=12) return;
+            const name=columns.length ? columns.find(c=>normalize(c)===normalize(key)) : key;
+            if (name && !Object.hasOwn(fields,name))
+              fields[name]=clean(value).slice(0,128).replace(/[\ud800-\udbff]$/,'');
+          }
+          if (owner.matches(row) && g.cells.size) {
+            const tableSelector='table,[role=table],[role=grid]';
+            const table=owner.closest(tableSelector);
+            const indexOf=(c,i)=>c.getAttribute('aria-colindex') ?? c.cellIndex ?? i;
+            const byIndex=new Map();
+            for (const [c,value] of g.cells) {
+              byIndex.set(indexOf(c,byIndex.size),value);
+            }
+            if ([...g.cells.keys()].every(c=>c.matches('th,[role=columnheader]'))) {
+              headers.set(table,byIndex);
+              if (scrollHeaders && table) scrollHeaders.set(table,{byIndex,cells:[...g.cells.keys()]});
+              continue;
+            }
+            const saved=scrollHeaders?.get(table);
+            if (saved && !headers.has(table)) {
+              if (saved.cells.some((c,i)=>c.closest(tableSelector)!==table || !exposed(c) ||
+                  !c.matches('th,[role=columnheader]') || saved.byIndex.get(indexOf(c,i))!==plain(c))) changed();
+              headers.set(table,saved.byIndex);
+            }
+            for (const [i,value] of byIndex) put(headers.get(table)?.get(i),value);
+          } else {
+            const parts=g.parts.flatMap(s=>s.split(/\s*[|;；·]\s*(?=[^:：]{1,64}[:：])/u));
+            for (const [i,part] of parts.entries()) {
+              const match=part.match(/^([^:：]{1,64})[:：]\s*(.*)$/u);
+              if (match) put(match[1],match[2] || parts[i+1]);
+              else if (columns.length) put(part,parts[i+1]);
+            }
+            if (g.heading && columns.length) {
+              put('Title',g.heading);
+              put('Name',g.heading);
+            }
+          }
+          const record={text:clean(g.parts.join(' ')),fields};
+          // A public text preview can end before the distinguishing column.
+          // This internal identity is discarded when collect projects its rows.
+          if (op==='collect') record.key=JSON.stringify([g.parts.join(' '),fields]);
+          if (g.links.length) record.linkIds=g.links;
+          rows.push(record);
+        }
+        return rows;
+      }
+      return {text,finish,link(e,id) {
+        const links=group(e).links;
+        if (links.length<8) links.push(id);
+      }};
+    }
     function scan() {
+      scans++;
+      const records=extracting ? recordBuilder() : null;
       const items=[], nodes=new Map(), started=performance.now();
       let visited=0, truncated=false;
       const view={left:0,top:0,right:innerWidth,bottom:innerHeight};
       function add(kind,text,e,acts=[]) {
         if (!text && !acts.length) return;
-        if (items.length >= limit) { truncated=true; return; }
+        if (items.length >= (extracting ? 250 : limit)) { truncated=true; return; }
         const row={kind,text};
         if (acts.length) {
           row.id=String(items.length+1);
           row.actions=acts;
           const prior=e.matches(fields) ? e.value : undefined;
-          const node={e,prior,form:e.form,group:e.closest('[role=search]'),signature:JSON.stringify(identity(e)),acts};
+          const node={e,text,prior,form:e.form,group:e.closest('[role=search]'),signature:JSON.stringify(identity(e)),acts};
           nodes.set(row.id,node);
+          if (records && e.matches('a[href]')) records.link(e,row.id);
           if (e.matches('select')) {
             row.selected=choice(e.selectedOptions[0]);
             node.choices=[];
@@ -146,7 +242,7 @@ async function deskOar(args) {
             e.matches('tr,[role=row]')?'row':e.matches('h1,h2,h3,h4,h5,h6,[role=heading]')?'heading':null;
           if (kind) {
             add(kind,label(e),e,acts);
-            if (kind!=='row' && kind!=='heading') return;
+            if (kind!=='row' && kind!=='heading' && !(records && e.matches('a[href]'))) return;
             skipText=true;
           } else if (e!==document.body && e!==document.documentElement &&
               /auto|scroll/.test(css.overflowY) && e.scrollHeight>e.clientHeight)
@@ -161,17 +257,21 @@ async function deskOar(args) {
         }
         for (let n=e.firstChild;n && !truncated;n=n.nextSibling) {
           if (n.nodeType===1) walk(n,clip,depth+1,skipText);
-          else if (!skipText && n.nodeType===3 && n.length && css.color!=='rgba(0, 0, 0, 0)') {
+          else if ((!skipText || records) && n.nodeType===3 && n.length && css.color!=='rgba(0, 0, 0, 0)') {
             range.selectNodeContents(n);
-            if (boxVisible(range.getBoundingClientRect(),clip)) add('text',clean(n.data.slice(0,1024)));
+            if (boxVisible(range.getBoundingClientRect(),clip)) {
+              const text=clean(n.data.slice(0,1024),records?1024:256);
+              if (records && text) records.text(e,text);
+              if (!skipText) add('text',text.length>256?clean(text):text);
+            }
           }
         }
       }
       if (exposed(document.body)) walk(document.body,view,0);
-      return {items,nodes,truncated,visited};
+      return {items,nodes,truncated,visited,records:records?.finish()};
     }
     function verify(e) {
-      current();
+      if (multi) sameDocument(); else current();
       if (!e?.isConnected || e.ownerDocument!==document || !exposed(e) || sensitive(e) || inert(e) ||
           href!==location.href || !e.checkVisibility({opacityProperty:true,visibilityProperty:true})) changed();
       const r=e.getBoundingClientRect();
@@ -180,11 +280,16 @@ async function deskOar(args) {
       if (!e.contains(document.elementFromPoint(x,y))) changed();
     }
     const searchField=e=>e.matches('input') && (e.type==='search' || /^(search( box| field| keywords| term| query)?|find|搜索(框|关键词|内容)?|查找|请输入关键词)$/i.test(label(e)));
-    if (op!=='read') {
-      if (!before || before.key!==snapshot || before.expires<performance.now() || before.href!==href ||
-          before.root!==document.documentElement)
-        fail('STALE_SNAPSHOT','Read the selected page again.');
-      if (op==='check') return {ok:true};
+    function validateNode(node,action) {
+      if (!node?.acts.includes(action)) unavailable();
+      const {e}=node;
+      verify(e);
+      if (node.form!==e.form || JSON.stringify(identity(e))!==node.signature ||
+          (node.prior!==undefined && e.value!==node.prior)) changed();
+      return e;
+    }
+    function dispatch(before,args) {
+      const {op,id}=args;
       let key=id;
       if (op==='search' && !key) {
         const candidates=Array.from(before.nodes).filter(([,n])=>n.acts.includes('fill') &&
@@ -195,18 +300,16 @@ async function deskOar(args) {
       const node=before.nodes.get(key);
       const e=node?.e;
       if (op!=='scroll' || key) {
-        if (!node || !node.acts.includes(op==='search'?'fill':op)) unavailable();
-        verify(e);
-        if (node.form!==e.form || JSON.stringify(identity(e))!==node.signature ||
-            (node.prior!==undefined && e.value!==node.prior)) changed();
+        validateNode(node,op==='search'?'fill':op);
       }
       if (op==='scroll') {
         dirty=true;
         (e || window).scrollBy({top:args.pixels,behavior:'instant'});
       } else if (op==='click') {
         if (!actions(e).includes('click')) changed();
-        dirty=true;
         const link=e.matches('a[href]');
+        if ((args.follow && !link) || (multi && e.closest('a[href]'))) unavailable();
+        dirty=true;
         e.click();
         if (link) return {ok:true,origin:location.origin,linkDispatched:true,outcome:'dispatched'};
       } else if (op==='select') {
@@ -271,23 +374,201 @@ async function deskOar(args) {
         }
       } else unavailable();
     }
-    // Only a read can repeat. A changed document gets no old handles.
-    const deadline=performance.now()+(args.waitMs??(waitFor?1400:0));
-    let page, matched;
-    do {
-      current();
-      page=scan();
-      matched=waitFor ? page.items.some(i=>i.text.toLowerCase().includes(waitFor.toLowerCase())) : undefined;
-      const left=deadline-performance.now();
-      if (matched || left<=0) break;
-      await new Promise(resolve=>setTimeout(resolve,Math.min(left,waitFor?35:left)));
-    } while (true);
-    current();
-    const key=token();
-    session.last={key,nodes:page.nodes,href:location.href,root:document.documentElement,
-      truncated:page.truncated,expires:performance.now()+120000};
-    return {ok:true,origin:location.origin,snapshot:key,items:page.items,truncated:page.truncated,
-            visited:page.visited,matched,scrollY:window.scrollY,outcome:dirty?'dispatched':'verified'};
+    async function observe({waitMs,waitFor}) {
+      // Only a read can repeat. A changed document gets no old handles.
+      const deadline=Math.min(budget,performance.now()+(waitMs??(waitFor?1400:0)));
+      const needle=waitFor?.toLowerCase();
+      const pollMs=35;
+      let nextWake=0;
+      function waitForChange(left) {
+        return new Promise(resolve=>{
+          // Wake immediately on isolated changes. Coalesce a burst to at most
+          // one mutation-driven scan per polling interval.
+          const observer=new MutationObserver(records=>{
+            // A counter or clock may replace one text node many times. Treat
+            // short text as a wake-up hint only. A full visible scan decides
+            // every match, including combined labels on the fallback timer.
+            if (records.length===1) {
+              const r=records[0];
+              const text=r.type==='characterData' ? r.target :
+                r.addedNodes.length===1 ? r.addedNodes[0] : null;
+              if (text?.nodeType===3 && text.length<=1024 &&
+                  !text.data.toLowerCase().includes(needle)) return;
+            }
+            observer.disconnect();
+            clearTimeout(timer);
+            const wake=()=>{
+              nextWake=performance.now()+pollMs;
+              resolve();
+            };
+            const delay=Math.min(nextWake,deadline)-performance.now();
+            if (delay>0) setTimeout(wake,delay);
+            else wake();
+          });
+          observer.observe(document,{subtree:true,childList:true,characterData:true,attributes:true});
+          // Scrolling and CSS changes can reveal text without a DOM mutation.
+          const timer=setTimeout(()=>{
+            observer.disconnect();
+            resolve();
+          },Math.min(left,pollMs));
+        });
+      }
+      let page, matched;
+      do {
+        if (multi) sameDocument(); else current();
+        page=scan();
+        matched=needle ? page.items.some(i=>i.text.toLowerCase().includes(needle)) : undefined;
+        const left=deadline-performance.now();
+        if (matched || left<=0) break;
+        if (needle) await waitForChange(left);
+        else await new Promise(resolve=>setTimeout(resolve,left));
+      } while (true);
+      if (multi) sameDocument(); else current();
+      return {...page,matched};
+    }
+    function publish(page) {
+      const key=token();
+      session.last={key,nodes:page.nodes,href:location.href,root:document.documentElement,
+        truncated:page.truncated,expires:performance.now()+120000};
+      return {ok:true,origin:location.origin,snapshot:key,items:page.items,truncated:page.truncated,
+              visited:page.visited,matched:page.matched,scrollY:window.scrollY,outcome:dirty?'dispatched':'verified'};
+    }
+
+    const invalid=()=>fail('INVALID_ARGUMENT','Check the operation arguments.');
+    const term=(s,max)=>typeof s==='string' && s.trim() && [...s].length<=max &&
+      !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(s);
+    function resolveLinks() {
+      const {ids}=args;
+      if (!Array.isArray(ids) || !ids.length || ids.length>8 || new Set(ids).size!==ids.length) invalid();
+      const urls=ids.map(key=>{
+        const e=validateNode(before.nodes.get(key),'click');
+        if (!e.matches('a[href]') || e.hasAttribute('download') || e.href.length>8192) unavailable();
+        const url=new URL(e.href);
+        if (!/^https?:$/.test(url.protocol) || url.origin!==location.origin || url.username || url.password)
+          unavailable();
+        return url.href;
+      });
+      if (new Set(urls).size!==urls.length) unavailable();
+      return {ok:true,urls};
+    }
+
+    // Validate every step before dispatching any event. Controls introduced by
+    // earlier steps can only be resolved against their new, visible page.
+    function validStep(step) {
+      if (!step || typeof step!=='object') return false;
+      const {op,label,query,submit,text,expectedPrevious,pixels,waitFor,waitMs}=step;
+      const allowed=['op','label','waitFor','waitMs'];
+      if (op==='search') allowed.push('query','submit','expectedPrevious');
+      else if (op==='fill') allowed.push('text','expectedPrevious');
+      else if (op==='select') allowed.push('text');
+      else if (op==='scroll') allowed.push('pixels');
+      else if (op!=='click') return false;
+      return Object.keys(step).every(k=>allowed.includes(k)) &&
+        ((label===undefined && (op==='search' || op==='scroll')) || term(label,256)) &&
+        (op!=='search' || term(query,256)) && (submit===undefined || ['button','enter','live'].includes(submit)) &&
+        (op!=='fill' && op!=='select' || term(text,512)) &&
+        (expectedPrevious===undefined || term(expectedPrevious,512)) &&
+        (op!=='scroll' || Number.isInteger(pixels) && pixels!==0 && Math.abs(pixels)<=5000) &&
+        (waitFor===undefined || term(waitFor,256)) &&
+        (waitMs===undefined || Number.isInteger(waitMs) && waitMs>=0 && waitMs<=5000);
+    }
+    function runStep(page,step) {
+      sameDocument();
+      const {op,label}=step;
+      if (op==='scroll' && !label) return dispatch(page,step);
+      const action=op==='search'?'fill':op;
+      function unique(view) {
+        const matches=Array.from(view.nodes).filter(([,n])=>n.acts.includes(action) &&
+          (label ? n.text===label : searchField(n.e)));
+        if (view.truncated || matches.length!==1) unavailable();
+        return matches[0];
+      }
+      const [id,node]=unique(page);
+      // Recheck uniqueness at dispatch. Even between two steps a microtask
+      // may insert a duplicate while leaving the original control unchanged.
+      if (unique(scan())[1].e!==node.e) changed();
+      dispatch(page,{...step,id});
+    }
+    const stopCode=error=>typeof error.code==='string'?error.code:'DOM_UNAVAILABLE';
+    async function batch() {
+      const {steps}=args;
+      if (!Array.isArray(steps) || !steps.length || steps.length>5 || !steps.every(validStep)) invalid();
+      let page=before, completed=0;
+      try {
+        for (const step of steps) {
+          runStep(page,step);
+          page=await observe(step);
+          if (page.matched===false) return {...publish(page),completed,partial:true,stopReason:'WAIT_TIMEOUT'};
+          completed++;
+        }
+        return {...publish(page),completed,partial:false,stopReason:'COMPLETED'};
+      } catch (error) {
+        return {ok:true,completed,partial:true,stopReason:stopCode(error),outcome:dirty?'dispatched':'verified'};
+      }
+    }
+    async function collect() {
+      const {maxPages,nextLabel,waitFor,waitMs}=args;
+      if (!Number.isInteger(maxPages) || maxPages<1 || maxPages>10 ||
+          nextLabel!==undefined && !term(nextLabel,256)) invalid();
+      let pages=0, truncated=false;
+      const records=[], seen=new Set();
+      const finish=stopReason=>({ok:true,origin:expected.origin,records,pages,stopReason,truncated,
+        partial:truncated || !['MAX_PAGES','LIMIT','END'].includes(stopReason),outcome:dirty?'dispatched':'verified'});
+      try {
+        let page=scan();
+        while (true) {
+          sameDocument();
+          truncated ||= page.truncated;
+          const count=records.length;
+          for (const {text,fields,key} of page.records) {
+            if (seen.has(key)) continue;
+            if (records.length===limit) { truncated=true; break; }
+            seen.add(key);
+            records.push({text,fields});
+          }
+          pages++;
+          if (records.length===limit) return finish('LIMIT');
+          if (count===records.length) return finish('NO_PROGRESS');
+          if (pages>=maxPages) return finish('MAX_PAGES');
+          if (!nextLabel && scrollY+innerHeight>=(document.scrollingElement || document.body).scrollHeight)
+            return finish('END');
+          // A marker already on screen cannot confirm a new button transition.
+          if (nextLabel && waitFor && page.items.some(i=>i.text.toLowerCase().includes(waitFor.toLowerCase())))
+            return finish('NO_PROGRESS');
+          const previous=page.records;
+          runStep(pages===1?before:page,nextLabel ? {op:'click',label:nextLabel} :
+            {op:'scroll',pixels:Math.max(1,Math.floor(innerHeight*0.8))});
+          page=await observe({waitFor,waitMs:waitMs??(waitFor?1400:100)});
+          if (page.matched===false) return finish('WAIT_TIMEOUT');
+          // A pending request can append a loading row and leave Next enabled.
+          // Require replacement, not only additions, before another button click.
+          if (nextLabel) {
+            const now=new Set(page.records.map(r=>r.key));
+            if (previous.every(r=>now.has(r.key))) return finish('NO_PROGRESS');
+          }
+        }
+      } catch (error) {
+        return finish(stopCode(error));
+      }
+    }
+
+    if (extracting && args.columns!==undefined && (!Array.isArray(args.columns) ||
+        !args.columns.length || args.columns.length>12 || !args.columns.every(c=>term(c,64)))) invalid();
+
+    if (op!=='read' && op!=='extract') {
+      if (!before || before.key!==snapshot || before.expires<performance.now() || before.href!==href ||
+          before.root!==document.documentElement)
+        fail('STALE_SNAPSHOT','Read the selected page again.');
+      if (op==='check') return {ok:true};
+      if (op==='resolveLinks') return resolveLinks();
+      if (op==='batch') return result(await batch());
+      if (op==='collect') return result(await collect());
+      const link=dispatch(before,args);
+      if (link) return result(link);
+    }
+    const page=await observe(args);
+    if (!extracting) return result(publish(page));
+    return result({...publish(page),records:page.records.slice(0,limit),truncated:page.truncated || page.records.length>limit});
   } catch (error) {
     return {ok:false,code:error.code && typeof error.code==='string'?error.code:'DOM_UNAVAILABLE',
       message:dirty?'Action may have reached the page. Read again without repeating it.':

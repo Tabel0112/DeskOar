@@ -40,6 +40,12 @@ jobs:
       - name: Install and exercise the Windows panel
         run: |
           python -B build.py panel-test
+          $prior = "DeskOar-Windows-0.9.0-Setup.exe"
+          $source = "https://github.com/Tabel0112/DeskOar/releases/download/v0.9.0/$prior"
+          curl.exe -fLsS --retry 3 --max-time 60 -o "build/$prior" $source
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash "build/$prior" -Algorithm SHA256).Hash -ne "6f4d279c9413e8cc32998ac56b510213bba50f1434552533eac47f087e902aff") {
+            throw "Unexpected previous release"
+          }
           ./build/HostedPanel.exe
       - name: Package the tested executable
         run: |

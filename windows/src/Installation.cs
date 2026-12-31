@@ -18,6 +18,7 @@ namespace DeskOar
         static bool NormalFile(string path) => File.Exists(path) && !Linked(Paths.Home) && !Linked(path);
         // 0.1.0–0.1.2 shared a path. Match each release only at its own install path.
         static readonly (string Path,long Size,string Hash)[] PreviousReleases = {
+            (Paths.V90Installed,215552,"6f4d279c9413e8cc32998ac56b510213bba50f1434552533eac47f087e902aff"),
             (Paths.V80Installed,178688,"1dc82094aaece63f5629bc82afd4dd4c320bb8bb879ec9275d63f39a317923b7"),
             (Paths.V71Installed,162816,"e7b10b59796de8d89013d2d0f8d7aa184d2f30804c4ac0173e8a4fcf48969c19"),
             (Paths.V70Installed,161792,"982962b8284ac3eff25514867b86b8d544fbacf234bc373595760f6048fc0c8c"),
@@ -92,13 +93,20 @@ namespace DeskOar
         }
 
         public static string Upgrade(Action<bool> shortcut=null) => Upgrade(shortcut,Config.Migrate);
-        internal static string Upgrade(Action<bool> shortcut,Action<string> migrate)
+        // A handoff can only finish in the versioned installation and must
+        // still match the predecessor the user chose to update.
+        internal static string FinishUpdate(string previousVersion)
+        {
+            if (!Here) throw new InvalidDataException("请从已安装的控制台更新。");
+            return Upgrade(null,Config.Migrate,Path.Combine(Paths.Home,"DeskOar-"+previousVersion+".exe"));
+        }
+        internal static string Upgrade(Action<bool> shortcut,Action<string> migrate,string expected=null)
         {
             string stage="检查旧版";
             string previous;
             try {
                 previous=RegisteredPredecessor;
-                if (!PreviousVersion(previous))
+                if ((expected!=null && previous!=expected) || !PreviousVersion(previous))
                     throw new InvalidDataException("未找到支持的原版程序或原始托管配置，已停止升级。");
                 stage="复制新版";
                 EnsureCopy();
