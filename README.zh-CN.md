@@ -10,6 +10,12 @@
 
 # DeskOar
 
+## 0.11.0 测试版 · Dot 与 Codex
+
+Windows 一个安装包包含控制台、Dot 技能、命令行和 MCP 服务。Mac 编译后可以在仓库根目录运行 `python3 dot/install-mac.py` 安装技能。第一次使用 Dot 时，在 ChatGPT 桌面版的 Dot 资料里找到 Devices（部分版本显示 Computers），核对当前在线的电脑后授权。保持 ChatGPT 打开，先发一句「请用这台电脑上的 DeskOar 查看版本和启用状态，不读窗口」。
+
+如果任务看不到 MCP 工具，技能会引导它使用本机命令行。客户端必须允许本机执行，能否自动选择取决于客户端。连续操作使用同一个会话，空闲约 5 分钟后退出。[命令示例和恢复方式](docs/tools.md#cli-and-dot)。测试版从本分支成功的 Windows 构建产物获取。顶部的正式版下载链接仍指向上一个版本。
+
 DeskOar（原名 MacDesk）让 Codex 等支持本机 MCP 的客户端操作 Windows 和 macOS 上的应用和网页。它用系统的辅助功能读取窗口和按钮，支持点击、输入中文、滚动、截图和按窗口坐标操作。无需给每个网站单独写脚本。
 
 > 第一次可以新建一份空白文档，然后告诉 Codex「用 DeskOar 找到空白编辑窗口，输入一次『桌面测试』，读回来确认。不要保存。如果有多个可能的窗口，先停下来。」
@@ -42,10 +48,10 @@ DeskOar（原名 MacDesk）让 Codex 等支持本机 MCP 的客户端操作 Wind
 
 适用于装有 .NET Framework 4.8 的 Windows 10 或 11。只需下载一个文件。
 
-1. 在[发布页](https://github.com/Tabel0112/DeskOar/releases/tag/v0.10.0)下载 **DeskOar-Windows-0.10.0-Setup.exe**。程序未签名。可用 PowerShell 的 `Get-FileHash .\DeskOar-Windows-0.10.0-Setup.exe` 与同页的 SHA256SUMS.txt 核对。遇到安全拦截时请先确认来源，保留系统保护。
+1. 在[测试分支的 Windows 构建产物](https://github.com/Tabel0112/DeskOar/actions/workflows/verify.yml?query=branch%3Apreview%2Fdesk-0.11.0)下载 **DeskOar-Windows-0.11.0-Setup.exe**。程序未签名。可用 PowerShell 的 `Get-FileHash .\DeskOar-Windows-0.11.0-Setup.exe` 与同页的 SHA256SUMS.txt 核对。遇到安全拦截时请先确认来源，保留系统保护。
 2. 双击打开。建议首次勾选 **仅开启 2 小时**，点 **安装并启用**。面板会把 DeskOar 加到当前用户的 Codex 配置里。
 3. 点 **自检**，等测试窗口自动填完中文并完成搜索。期间不要切换窗口。
-4. 完全退出并重新打开 Codex，新建对话，让它「用 DeskOar 检查状态」。确认版本为 **0.10.0**、`paused` 为 `false`。
+4. 完全退出并重新打开 Codex，新建对话，让它「用 DeskOar 检查状态」。确认版本为 **0.11.0**、`paused` 为 `false`。
 
 **以后怎么更新**　0.9.0 及更早版本先关掉旧面板，手动运行一次新版安装包，选「升级并启用」。从 0.10.0 起，在已安装的面板点「一键更新」，程序会检查 GitHub 正式版，核对文件后安装。更新后控制保持暂停，点「启用」和「自检」，重启 Codex 即可。平时不会后台轮询。
 
@@ -64,7 +70,7 @@ Windows 版能从常见安装位置启动 Chrome、Edge、微信、记事本、�
 
 ## macOS 安装
 
-Mac 版从源码构建。准备好 Xcode 命令行工具、macOS 14 或更新的 SDK、Python 3 和 Codex CLI。下载[源码压缩包](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.10.0.zip)，解压到准备长期保留的位置。在解压后的项目目录打开终端并运行
+Mac 版从源码构建。准备好 Xcode 命令行工具、macOS 14 或更新的 SDK、Python 3 和 Codex CLI。下载[源码压缩包](https://github.com/Tabel0112/DeskOar/archive/refs/heads/preview/desk-0.11.0.zip)，解压到准备长期保留的位置。在解压后的项目目录打开终端并运行
 
 ```sh
 cd macos

@@ -73,8 +73,12 @@ import ApplicationServices
             guard !app.isTerminated else { throw NativeError("The app quit during launch.", code:"STALE_WINDOW") }
             available = read(root, kAXWindowsAttribute) as? [AXUIElement]
         }
-        guard let items = available else {
-            throw NativeError("The app did not expose its windows to Accessibility.", code:"ACTION_UNAVAILABLE")
+        try Task.checkCancellation()
+        // During a focus transition AXWindows can be empty even while the
+        // foreground app consistently identifies its focused window.
+        let recovered = available?.isEmpty != false ? verifiedFocus(app,root) : nil
+        guard let items = recovered.map({ [$0] }) ?? available else {
+            throw NativeError("Accessibility did not expose any windows. Bring the intended window forward and list again.", code:"ACTION_UNAVAILABLE")
         }
         let focused = read(root, kAXFocusedWindowAttribute)
         var rows = [Object]()
@@ -89,7 +93,31 @@ import ApplicationServices
                          "frame":json(frame), "focused":app.isActive && focused.map { CFEqual($0, item) } == true,
                          "minimized":read(item, kAXMinimizedAttribute) as? Bool == true])
         }
-        return ["pid":pid, "windows":rows]
+        var result:Object = ["pid":pid, "windows":rows]
+        if rows.isEmpty {
+            result["next"] = "Bring the intended window forward and list again once focus settles."
+        } else if recovered != nil {
+            result["next"] = "Only the focused window was verified. Use read or rows now. List again before taking actions."
+        }
+        return result
+    }
+
+    private func verifiedFocus(_ app:NSRunningApplication, _ root:AXUIElement) -> AXUIElement? {
+        let pid = app.processIdentifier
+        guard AXIsProcessTrusted(), !app.isTerminated, app.isActive,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let raw = read(root,kAXFocusedWindowAttribute), CFGetTypeID(raw) == AXUIElementGetTypeID()
+        else { return nil }
+        let element = raw as! AXUIElement
+        guard owned(element,pid) else { return nil }
+        AXUIElementSetMessagingTimeout(element,0.6)
+        guard read(element,kAXRoleAttribute) as? String == kAXWindowRole,
+              read(element,kAXMinimizedAttribute) as? Bool == false,
+              let frame = bounds(element), let current = read(root,kAXFocusedWindowAttribute),
+              CFEqual(current,element), bounds(element) == frame,
+              !app.isTerminated, app.isActive, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+        else { return nil }
+        return element
     }
 
     func focus(_ window: String) async throws -> Object {
@@ -126,12 +154,17 @@ import ApplicationServices
         throw NativeError("Could not verify focus. Bring this window to the front and inspect again.", code:"FOCUS_CHANGED", outcome:"unknown")
     }
 
-    private func lookup(_ id: String) throws -> Window {
+    private func lookup(_ id: String, allowFocusedRead:Bool = false) throws -> Window {
         guard AXIsProcessTrusted() else { throw permission }
-        guard let w = handles[id], !w.app.isTerminated, owned(w.element, w.pid),
-              let windows = read(w.root, kAXWindowsAttribute) as? [AXUIElement],
-              windows.contains(where: { CFEqual($0, w.element) }) else {
-            throw NativeError("Unknown or expired window. List this app’s windows again.", code:"STALE_WINDOW")
+        let stale = NativeError("Unknown or expired window. List this app’s windows again once focus settles.", code:"STALE_WINDOW")
+        guard let w = handles[id], !w.app.isTerminated, owned(w.element, w.pid) else { throw stale }
+        if let windows = read(w.root,kAXWindowsAttribute) as? [AXUIElement], !windows.isEmpty {
+            guard windows.contains(where:{ CFEqual($0,w.element) }) else { throw stale }
+        } else {
+            // No replacement by title or PID. Never create an actionable
+            // snapshot or authorize a write using focus as a substitute.
+            guard allowFocusedRead, let current = verifiedFocus(w.app,w.root), CFEqual(current,w.element)
+            else { throw stale }
         }
         return w
     }
@@ -164,7 +197,7 @@ import ApplicationServices
         let preview = previewNodes != nil || reading
         let started = ProcessInfo.processInfo.systemUptime
         if !masking { invalidate() }
-        let w = try lookup(window)
+        let w = try lookup(window,allowFocusedRead:preview && !masking && !resolving && samePage == nil)
         guard isFront(w), let frame = bounds(w.element) else {
             throw NativeError("Focus the chosen window before inspecting it.", code:"FOCUS_CHANGED")
         }

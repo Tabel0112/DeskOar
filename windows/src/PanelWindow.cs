@@ -323,9 +323,9 @@ namespace DeskOar
                 bool verified=await access.EnableVerified(generation,limit,()=>Task.Run(ClientCheck.Verify));
                 if (verified && !IsDisposed && generation==access.Generation) {
                     bool link=result.Contains("快捷方式");
-                    Notice("本机检查通过。请重启 ChatGPT 或 Codex。使用 Dot 时，在 Computers 中连接此电脑，再发「用 DeskOar 只查状态」。"+
+                    Notice("本机检查通过。请重启 ChatGPT 或 Codex。使用 Dot 时，在 Devices 或 Computers 中连接此电脑，再发「用 DeskOar 只查状态」。"+
                         (link ? " 快捷方式不可用，请用安装包打开控制台。":""),
-                        "Local checks passed. Restart ChatGPT or Codex. For Dot, connect this PC under Computers, then ask “Use DeskOar to check status only.”"+
+                        "Local checks passed. Restart ChatGPT or Codex. For Dot, connect this PC under Devices or Computers, then ask “Use DeskOar to check status only.”"+
                         (link ? " Shortcut unavailable. Reopen this installer.":""));
                 }
             } catch(Exception e) {

@@ -11,6 +11,12 @@
 
 # DeskOar
 
+## 0.11.0 preview · Dot and Codex
+
+On Windows the installer includes the local Dot skill, CLI and MCP server. On Mac build first, then run `python3 dot/install-mac.py` from the checkout root to install the optional skill. In ChatGPT, connect the intended computer to your Dot, keep the desktop app open and start a new task. Try “Use DeskOar on my connected computer to check its version. Do not read any windows.”
+
+The skill guides the client to use the local CLI when MCP tools are missing. The client must be allowed to start local programs. Keep a single session for related steps. Sessions exit after about five idle minutes. [Examples and recovery](docs/tools.md#cli-and-dot). The Windows preview installer is in the successful Windows workflow artifact. The stable release link still points to the previous version.
+
 DeskOar (formerly MacDesk) lets an AI client like Codex work with apps already open on Windows or macOS. It connects over the **Model Context Protocol (MCP)** using standard input and output. It reads the controls exposed by macOS Accessibility or Windows UI Automation. When an app only exposes a canvas, the client can request a window screenshot and try a window-relative click.
 
 > **Try it with a blank document.** “Use DeskOar to find my blank editor window. Enter ‘Hello, desktop’ once and read it back. Leave it unsaved. Stop if there’s more than one possible window.”
@@ -50,9 +56,9 @@ For a table or a list of products, ask for `rows` to preserve repeated labels an
 
 ## Windows
 
-1. On Windows 10 or 11 with .NET Framework 4.8, download **DeskOar-Windows-0.10.0-Setup.exe** from [Releases](https://github.com/Tabel0112/DeskOar/releases/tag/v0.10.0). This build is unsigned. Compare `Get-FileHash .\DeskOar-Windows-0.10.0-Setup.exe` with the published SHA-256 before running it.
+1. On Windows 10 or 11 with .NET Framework 4.8, download **DeskOar-Windows-0.11.0-Setup.exe** from the Windows artifact in [Verify](https://github.com/Tabel0112/DeskOar/actions/workflows/verify.yml?query=branch%3Apreview%2Fdesk-0.11.0). This build is unsigned. Compare `Get-FileHash .\DeskOar-Windows-0.11.0-Setup.exe` with the published SHA-256 before running it.
 2. Open the installer as your usual Windows user. For a short session, check **Limit access to 2 hours**, then choose **Install and enable**. The panel adds a managed entry to your Codex configuration. Run **Self-test** and keep the test window in focus.
-3. Restart your client, start a new chat and ask it to check DeskOar’s `status`. Confirm version **0.10.0** and `paused: false`.
+3. Restart your client, start a new chat and ask it to check DeskOar’s `status`. Confirm version **0.11.0** and `paused: false`.
 
 Windows can start Chrome, Edge, WeChat, Notepad, Calculator, Paint and Explorer from supported locations. Other apps can be selected once open. If the taskbar flashes, select the intended window with Alt+Tab. If several windows match, choose by title before continuing.
 
@@ -64,7 +70,7 @@ Closing the panel leaves access unchanged. Choose **Pause now** when finished. F
 
 ## macOS
 
-Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/DeskOar/archive/refs/tags/v0.10.0.zip), move the extracted folder to a location you intend to keep. In that folder run
+Use a recent Xcode toolchain with the macOS 14 SDK or newer, Python 3 and the Codex CLI. From the [source archive](https://github.com/Tabel0112/DeskOar/archive/refs/heads/preview/desk-0.11.0.zip), move the extracted folder to a location you intend to keep. In that folder run
 
 ```sh
 cd macos

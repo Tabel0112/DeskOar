@@ -183,3 +183,34 @@ Each step needs a unique exact label and a supported action (`press`, `focus` or
 ## Recovery
 
 On a stale handle, reselect the target. On partial typing, read the field and use the reported character count before deciding how to continue. On lost focus, restore it manually if required. If a control is missing, try a fuller inspection. Stop if the target remains ambiguous.
+
+## CLI and Dot
+
+Use a connected local task on the intended computer. The [skill](../dot/deskoar-dot/SKILL.md) describes the interface. The Windows setup installs it with the executable. On macOS run `python3 dot/install-mac.py` after building, keeping the checkout in place. To remove that exact skill, run the same command with `--remove` before moving the build. The helper leaves custom skills alone. New tasks may require restarting the client.
+
+A client can choose MCP if it exposes the required tools. If the tools are absent or the server could not start, the client can use the CLI. This decision is made by the client. Keep a task on one interface. The CLI cannot reuse an MCP handle. A timeout or denied action is never a reason to resend the command through another interface.
+
+On macOS from the checkout root, try
+
+```sh
+macos/bin/deskoar --cli list
+macos/bin/deskoar --cli schema desk_route
+macos/bin/deskoar --cli --session demo status
+macos/bin/deskoar --cli --session demo close
+```
+
+In Windows PowerShell, pipe output from the installed GUI executable. For non-ASCII JSON set the pipeline encoding to UTF-8. Pass one JSON object through stdin with `-` to avoid shell quoting.
+
+```powershell
+$exe = Join-Path $env:LOCALAPPDATA 'Programs\MacDesk\DeskOar-0.11.0.exe'
+$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+& $exe --cli schema desk_windows | Out-String
+'{}' | & $exe --cli --session demo status - | Out-String
+& $exe --cli --session demo close | Out-String
+```
+
+Each call returns a JSON value on stdout. The `list` and `schema` commands describe the actual executable. A tool accepts an optional JSON object of up to 1 MiB. An argument of `-` reads to EOF. Errors return a nonzero exit code. Also check successful results for partial progress, unmatched waits and truncation. Screenshot results include a Base64 `png` field. Use an image-aware viewer and avoid logging that field.
+
+Choose a unique session name per task (1–32 ASCII letters, digits, underscore or hyphen). Omitting it uses `default`. The first tool starts a local process. Reuse the name for later calls. A session preserves pause state, current handles and managed tabs until close or about five idle minutes. Snapshots can expire sooner. `close` releases that session and its managed browser. Save any work before closing. A new session starts with fresh handles. Windows panel access still applies.
+
+For a changed window or stale snapshot, inspect the intended target again. Retry a step only after establishing it never ran and is still authorized. Confirm consequential operations separately. The residence time of the helper does not grant any further permissions.
