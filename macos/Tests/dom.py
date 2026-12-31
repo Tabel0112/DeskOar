@@ -22,7 +22,7 @@ class Page(http.server.BaseHTTPRequestHandler):
             return
         if self.path=='/catalog':
             body=(ROOT.parent/'benchmarks/catalog.html').read_bytes()
-        elif self.path.startswith('/controls?'):
+        elif path in ('/controls','/history'):
             body=DEMO.encode()
         else:
             return self.send_error(404)
@@ -52,7 +52,12 @@ if __name__=='__main__':
         try:
             c.connect()
             origin='http://127.0.0.1:%d'%http.server_port
-            if args.only in (None,'advanced'): advanced(c,origin,reject,persistent=not args.codex)
+            if args.only in (None,'advanced'):
+                advanced(c,origin,reject,persistent=not args.codex)
+                state=c.call('desk_route',task='search',url=origin+'/directory',query='missing',reject=True).state
+                assert state['code']=='ACTION_UNAVAILABLE' and state['opened'] and state['outcome']=='partial'
+                assert c.call('desk_dom',op='tabs')['tabs'][0]['tab']==state['tab']
+                c.call('desk_dom',op='close')
             if args.only in (None,'benchmark'): benchmark(c,origin)
             if args.only in (None,'existing'): exercise(c,origin,reject,sample=False)
         finally:

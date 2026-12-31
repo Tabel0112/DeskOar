@@ -146,10 +146,20 @@ static class HostedPanel
             Wait("search readback",()=>Notice().StartsWith("Self-test "));
             Console.WriteLine(Notice());
             if (!Notice().StartsWith("Self-test passed")) throw new Exception("Self-test failed");
+            // Verify both header controls while the installer still owns the desktop.
+            foreach (var name in new[]{"Update","简体中文"}) {
+                var bounds=Find(name).Current.BoundingRectangle;
+                Console.WriteLine("Header "+name+" "+bounds+" panel "+root.Current.BoundingRectangle);
+                if (!root.Current.BoundingRectangle.Contains(bounds) || bounds.Width<60 || bounds.Height<20)
+                    throw new Exception("Clipped header button "+name);
+            }
+            Click("简体中文");
+            Wait("translated controls",()=>Find("立即暂停")!=null && Find("一键更新")!=null);
             using (var test=Process.Start(new ProcessStartInfo("python","-B tests/hosted_desktop.py") {UseShellExecute=false})) {
                 if (!test.WaitForExit(180000) || test.ExitCode!=0) throw new Exception("Desktop checks failed");
             }
-            Click("简体中文");
+            panel.Refresh();
+            root=Element.FromHandle(panel.MainWindowHandle);
             Click("立即暂停");
             Wait("global pause",()=>Find("桌面控制已暂停")!=null);
             Click("English");

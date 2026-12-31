@@ -44,7 +44,7 @@ class Page(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(('<!doctype html><meta charset=utf-8>'+PAGES[path]).encode())
             return
-        if self.path.startswith("/controls?"):
+        if path in ('/controls','/history'):
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -213,6 +213,10 @@ def run(stack, c, url):
         return c.call("desk_dom", code, **args)
     benchmark(c, url)
     advanced(c,url,reject,persistent=True)
+    failed=c.call('desk_route','ACTION_UNAVAILABLE',task='search',url=url+'/directory',query='missing')
+    assert failed['opened'] and failed['outcome']=='partial'
+    assert c.call('desk_dom',op='tabs')['tabs'][0]['tab']==failed['tab']
+    c.call('desk_dom',op='close')
     advanced(c,url,reject,browser="edge",persistent=True)
     exercise(c, url, reject,sample=False)
     exercise(c, url, reject, browser="edge", sample=False)

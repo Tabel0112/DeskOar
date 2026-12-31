@@ -503,7 +503,8 @@ async function deskOar(args) {
         }
         return {...publish(page),completed,partial:false,stopReason:'COMPLETED'};
       } catch (error) {
-        return {ok:true,completed,partial:true,stopReason:stopCode(error),outcome:dirty?'dispatched':'verified'};
+        if (!dirty && completed===0) throw error;
+        return {ok:true,completed,partial:true,stopReason:stopCode(error),outcome:'dispatched'};
       }
     }
     async function collect() {

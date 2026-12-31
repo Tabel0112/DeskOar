@@ -113,6 +113,9 @@ def advanced(c,origin,reject, browser='chrome', persistent=False):
     reject('INVALID_ARGUMENT',op='batch',tab=tab,expectedOrigin=origin,snapshot=view['snapshot'],
            steps=[dict(op='click',label='Count'),dict(op='fill',label='missing')])
     view=read(tab,'Idle')
+    reject('ACTION_UNAVAILABLE',op='batch',tab=tab,expectedOrigin=origin,snapshot=view['snapshot'],
+           steps=[dict(op='click',label='Duplicate')])
+    view=read(tab,'Idle')
     batch=action(view,'batch',steps=[dict(op='click',label='Count',waitFor='clicked 1'),
                                      dict(op='click',label='Duplicate'),dict(op='click',label='Count')])
     assert batch['partial'] and batch['completed']==1 and batch['stopReason']=='ACTION_UNAVAILABLE',batch

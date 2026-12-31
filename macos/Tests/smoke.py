@@ -1,4 +1,5 @@
 """Exercise a local stdio binary, or the same binary in a fresh Codex thread."""
+import errno
 import os
 import tempfile
 import argparse
@@ -161,7 +162,15 @@ class Client:
             self.proc.wait(timeout=5)
         finally:
             if self.codex:
-                self.profile.cleanup()
+                # Codex can leave a plugin clone finishing after app-server exits.
+                for attempt in range(6):
+                    try:
+                        self.profile.cleanup()
+                        break
+                    except OSError as exc:
+                        if exc.errno != errno.ENOTEMPTY or attempt == 5:
+                            raise
+                        time.sleep(.1 * (attempt+1))
 
 
 def run(client, output):
