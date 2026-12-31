@@ -11,12 +11,14 @@ mode=sys.argv[1] if len(sys.argv)>1 else 'setup'
 common=['mscorlib','System','System.Core','System.Web.Extensions','System.Web','System.Xml','System.Runtime.Serialization','System.Drawing','System.Windows.Forms','WindowsBase','UIAutomationClient','UIAutomationTypes']
 args+=['-noconfig','-nostdlib+','-langversion:7.3','-nologo','-warn:4','-deterministic+','-optimize+','-platform:anycpu','-codepage:65001','-utf8output','-pathmap:'+str(root)+'=DeskOar']
 args+=['-r:'+str(refs/(r+'.dll')) for r in common]
+if mode in ('setup','install-test'):
+    args+=['-resource:../dot/deskoar-dot/SKILL.md,DeskOar.SKILL.md']
 if mode=='fake':
     args+=['-out:build/Fake.exe','src/Protocol.cs','tests/FakeDesktop.cs']
 elif mode=='config':
     args+=['-out:build/ConfigTests.exe','src/Registration.cs','tests/ConfigTests.cs']
 elif mode=='install-test':
-    args+=['-out:build/InstallTests.exe','src/Registration.cs','src/Installation.cs','src/LocalGate.cs','src/Protocol.cs','tests/InstallTests.cs']
+    args+=['-out:build/InstallTests.exe','src/Registration.cs','src/Installation.cs','src/DotSkill.cs','src/LocalGate.cs','src/Protocol.cs','tests/InstallTests.cs']
 elif mode=='focus-test':
     args+=['-out:build/FocusTests.exe','src/Protocol.cs','src/Foreground.cs','tests/FocusTests.cs']
 elif mode=='update-test':

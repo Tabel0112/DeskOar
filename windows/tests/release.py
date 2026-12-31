@@ -11,13 +11,13 @@ root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('mono',type=Path)
 parser.add_argument('exe',type=Path)
-parser.add_argument('legacy_folder',type=Path,nargs='?',help='Optional folder with all 15 trusted legacy installers')
+parser.add_argument('legacy_folder',type=Path,nargs='?',help='Optional folder with all 17 trusted legacy installers')
 parser.add_argument('--codex',action='store_true',help='Check the new installation with an ephemeral Codex host')
 args=parser.parse_args()
 mono,exe=args.mono.resolve(),args.exe.resolve()
 packages=args.legacy_folder
-version='0.10.0'
-legacy=['0.9.0','0.8.0','0.7.1','0.7.0','0.6.0','0.3.1','0.3.0','0.2.0','0.1.7','0.1.6','0.1.5','0.1.4','0.1.3','0.1.2','0.1.1','0.1.0']
+version='0.11.0'
+legacy=['0.10.0','0.9.0','0.8.0','0.7.1','0.7.0','0.6.0','0.3.1','0.3.0','0.2.0','0.1.7','0.1.6','0.1.5','0.1.4','0.1.3','0.1.2','0.1.1','0.1.0']
 os.environ['PATH']=str(mono.parent)+os.pathsep+os.environ['PATH']
 def check(old,base):
     data=base/'本机'
@@ -47,22 +47,22 @@ def check(old,base):
             assert c.call('desk_resume')['paused']
             c.call('desk_apps','PAUSED')
             c.call('desk_open_url','PAUSED',url='https://example.invalid/')
-            if s['version'] in ('0.2.0','0.3.0','0.3.1','0.6.0','0.7.0','0.7.1','0.8.0','0.9.0',version):
+            if s['version'] in ('0.2.0','0.3.0','0.3.1','0.6.0','0.7.0','0.7.1','0.8.0','0.9.0','0.10.0',version):
                 c.call('desk_search','PAUSED',query='notes',window='w')
                 c.call('desk_search','PAUSED',query='笔记',snapshot='old',field='field',button='button')
-            if s['version'] in ('0.8.0','0.9.0',version):
+            if s['version'] in ('0.8.0','0.9.0','0.10.0',version):
                 c.call('desk_batch','PAUSED',window='w',steps=[dict(action='press',label='ok')])
-            if s['version'] in ('0.9.0',version):
+            if s['version'] in ('0.9.0','0.10.0',version):
                 c.call('desk_dom','PAUSED',op='tabs')
             return s
         if old:
             home.mkdir(parents=True)
             config.parent.mkdir()
-            product='DeskOar' if old in ('0.7.1','0.8.0','0.9.0') else 'MacDesk'
+            product='DeskOar' if old in ('0.7.1','0.8.0','0.9.0','0.10.0') else 'MacDesk'
             prior=home/(product+'-'+old+'.exe' if old>='0.1.3' else 'MacDesk.exe')
             previous=home/('desktop-'+old+'.permit' if old>='0.1.3' else 'desktop.permit')
             shutil.copyfile(packages/(product+'-Windows-'+old+'-Setup.exe'),prior)
-            tag={'0.1.5':'v5','0.1.6':'v6','0.1.7':'v7','0.2.0':'v20','0.3.0':'v30','0.3.1':'v31','0.6.0':'v60','0.7.0':'v70','0.7.1':'v71','0.8.0':'v80','0.9.0':'v90'}.get(old)
+            tag={'0.1.5':'v5','0.1.6':'v6','0.1.7':'v7','0.2.0':'v20','0.3.0':'v30','0.3.1':'v31','0.6.0':'v60','0.7.0':'v70','0.7.1':'v71','0.8.0':'v80','0.9.0':'v90','0.10.0':'v100'}.get(old)
             prefix=tag+'|'+pwd.getpwuid(os.getuid()).pw_name+'|'+str(previous)+'|' if tag else ''
             old_permit=prefix+str(621355968000000000+int((time.time()+1800)*10000000))
             previous.write_text(old_permit)
@@ -88,6 +88,8 @@ def check(old,base):
             blocked(retained)
         else:
             panel('install')
+        skill=base/'.agents/skills/deskoar-dot/SKILL.md'
+        assert skill.read_bytes()==(root.parent/'dot/deskoar-dot/SKILL.md').read_bytes().replace(b'__DESKOAR_BIN__',str(current).encode())
         servers=tomllib.loads(config.read_text())['mcp_servers']
         assert set(servers)=={'deskoar'}
         m=servers['deskoar']

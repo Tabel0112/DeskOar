@@ -236,12 +236,12 @@ def run(stack, c, url):
 if __name__ == "__main__":
     if os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted" or os.environ.get("RUNNER_OS")!="Windows":
         raise SystemExit("Requires a disposable GitHub Windows runner.")
-    installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/MacDesk/DeskOar-0.10.0.exe"
+    installed = Path(os.environ["LOCALAPPDATA"]) / "Programs/MacDesk/DeskOar-0.11.0.exe"
     if sys.argv[1:]==["--baseline"]:
-        with ThreadingHTTPServer(("127.0.0.1",0),Page) as http, server([str(installed.with_name("DeskOar-0.9.0.exe")),"--mcp"]) as client:
+        with ThreadingHTTPServer(("127.0.0.1",0),Page) as http, server([str(installed.with_name("DeskOar-0.10.0.exe")),"--mcp"]) as client:
             threading.Thread(target=http.serve_forever,daemon=True).start()
             init=client.rpc("initialize",dict(protocolVersion="2025-11-25",capabilities={},clientInfo=dict(name="baseline",version="1")))
-            assert init["serverInfo"]["version"]=="0.9.0"
+            assert init["serverInfo"]["version"]=="0.10.0"
             client.send("notifications/initialized",{})
             benchmark(client,"http://127.0.0.1:%d"%http.server_port,legacy=True)
             http.shutdown()

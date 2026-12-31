@@ -55,7 +55,7 @@ namespace DeskOar
             bool Named(string known) => String.Equals(Path.GetFileName(path),Path.GetFileName(known),
                 StringComparison.OrdinalIgnoreCase);
             if (Named(Paths.LegacyPermit) || Named(Paths.V13Permit) || Named(Paths.V14Permit)) return "";
-            string version=Named(Paths.Permit) ? "v100" : Named(Paths.V90Permit) ? "v90" : Named(Paths.V80Permit) ? "v80" : Named(Paths.V71Permit) ? "v71" :
+            string version=Named(Paths.Permit) ? "v110" : Named(Paths.V100Permit) ? "v100" : Named(Paths.V90Permit) ? "v90" : Named(Paths.V80Permit) ? "v80" : Named(Paths.V71Permit) ? "v71" :
                 Named(Paths.V70Permit) ? "v70" : Named(Paths.V60Permit) ? "v60" :
                 Named(Paths.V31Permit) ? "v31" :
                 Named(Paths.V30Permit) ? "v30" :
@@ -126,7 +126,7 @@ namespace DeskOar
         }
         // Revocation must work with no config, no installed EXE and no Codex
         // connection. Never enumerate the directory or touch unrelated files.
-        static string[] Permits => new[]{Paths.Permit,Paths.V90Permit,Paths.V80Permit,Paths.V71Permit,Paths.V70Permit,Paths.V60Permit,Paths.V31Permit,Paths.V30Permit,Paths.V20Permit,Paths.V17Permit,Paths.V16Permit,Paths.V15Permit,Paths.V14Permit,Paths.V13Permit,Paths.LegacyPermit};
+        static string[] Permits => new[]{Paths.Permit,Paths.V100Permit,Paths.V90Permit,Paths.V80Permit,Paths.V71Permit,Paths.V70Permit,Paths.V60Permit,Paths.V31Permit,Paths.V30Permit,Paths.V20Permit,Paths.V17Permit,Paths.V16Permit,Paths.V15Permit,Paths.V14Permit,Paths.V13Permit,Paths.LegacyPermit};
         internal static void PauseAll()
         {
             var errors=new System.Collections.Generic.List<Exception>();

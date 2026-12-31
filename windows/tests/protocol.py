@@ -90,7 +90,7 @@ def protocol(c):
     assert c.rpc("ping") == {}
     params = dict(protocolVersion="future", capabilities={}, clientInfo=dict(name="offline", version="1"))
     result = c.rpc("initialize", params)
-    assert result["serverInfo"] == dict(name="deskoar-windows", version="0.10.0")
+    assert result["serverInfo"] == dict(name="deskoar-windows", version="0.11.0")
     assert result["protocolVersion"] == "2025-11-25"
     c.send("notifications/initialized", {})
     c.rpc("initialize", params, -32602)
@@ -114,7 +114,7 @@ def protocol(c):
     assert steps["items"]["additionalProperties"] is False
     status = c.call("status")
     local = status.get("localPaused", False)
-    assert status["version"] == "0.10.0" and status["profile"] == "core" and status["paused"] is local
+    assert status["version"] == "0.11.0" and status["profile"] == "core" and status["paused"] is local
     assert c.call("desk_stop")["paused"] and c.call("status")["paused"]
     c.call("desk_apps", "PAUSED")
     c.call("desk_dom", "PAUSED", op="tabs")

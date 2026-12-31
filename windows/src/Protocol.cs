@@ -36,11 +36,11 @@ namespace DeskOar
             return new JavaScriptSerializer { RecursionLimit = 64, MaxJsonLength = 64 * 1024 * 1024 }.Serialize(value);
         }
 
-        public static object Decode(string text)
+        public static object Decode(string text, int limit = 256 * 1024)
         {
             // Some framework implementations accept an unterminated object at EOF.
             // A sentinel closing bracket forces the parser to finish the entire object.
-            var parser = new JavaScriptSerializer { RecursionLimit = 48, MaxJsonLength = 256 * 1024 };
+            var parser = new JavaScriptSerializer { RecursionLimit = 48, MaxJsonLength = limit };
             var values = parser.DeserializeObject("[" + text + "]") as System.Collections.IList;
             if (values == null || values.Count != 1) throw new FormatException();
             return values[0];
@@ -49,7 +49,7 @@ namespace DeskOar
 
     internal sealed class Protocol
     {
-        internal const string Version = "0.10.0";
+        internal const string Version = "0.11.0";
         static readonly string[] Versions = { "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05" };
         const string Instructions = "Use authorized targets only. Prefer desk_route for a single read, rows, look or search. Use window for a selected app or existing login, tab for a managed page, url for a new page. Prefer desk_dom batch for known in-page actions, extract for columns, collect for pagination, gather for selected detail links. Use profile=persistent only on explicit user request. Never replay an uncertain operation. Stop on human verification. Use desk_apps for window IDs. Use desk_inspect mode=read for text or rows for repeated labels. Request after=read and waitFor on actions to observe without repeating. For appearance inspect in full mode then request desk_screenshot. " +
             "For a focused native form use desk_search(window,query). For web forms include the authorized expectedOrigin or inspect first. " +
@@ -62,7 +62,13 @@ namespace DeskOar
         string version;
         bool paused, resetFailed;
 
-        Protocol(IDesktop desktop) { this.desktop = desktop; }
+        internal Protocol(IDesktop desktop) { this.desktop = desktop; }
+        internal string[] ToolNames => tools.Keys.ToArray();
+        internal Map Schema(string name)
+        {
+            if (!tools.TryGetValue(name, out Tool tool)) throw new DeskError("INVALID_ARGUMENT", "Unknown tool. Check list.");
+            return tool.Schema;
+        }
 
         static object Get(Map map, string key)
         {
@@ -561,14 +567,28 @@ namespace DeskOar
 
             var name = Get(p, "name") as string;
             Map args = Options(p, "arguments");
-            Tool tool;
-            if (name == null || !tools.TryGetValue(name, out tool) || args == null)
+            if (name == null || !tools.ContainsKey(name) || args == null)
                 return Error(id, -32602, "Unknown tool or invalid arguments");
+            var state = Execute(name, args, r.Cancellation.Token, out bool failed);
+            var content = new List<Map>();
+            string png = Get(state, "png") as string;
+            state.Remove("png");
+            if (png != null) content.Add(new Map { ["type"] = "image", ["data"] = png, ["mimeType"] = "image/png" });
+            content.Add(new Map { ["type"] = "text", ["text"] = Json.Encode(state) });
+            var result = new Map { ["content"] = content, ["isError"] = failed };
+            if (string.CompareOrdinal(version, "2025-06-18") >= 0) result["structuredContent"] = state;
+            return Success(id, result);
+        }
+
+        // CLI keeps PNG data in the result. Only MCP splits it into an image block.
+        internal Map Execute(string name, Map args, CancellationToken token, out bool failed)
+        {
             Map state;
-            bool failed = false;
+            failed = false;
             try {
+                if (!tools.TryGetValue(name, out Tool tool)) throw new DeskError("INVALID_ARGUMENT", "Unknown tool. Check list.");
                 var clock=System.Diagnostics.Stopwatch.StartNew();
-                state = Dispatch(tool, args, r.Cancellation.Token);
+                state = Dispatch(tool, args, token);
                 if (name=="desk_dom" || name=="desk_route" || name=="desk_search" || name=="desk_batch")
                     state["serverMs"]=clock.ElapsedMilliseconds;
                 failed = (name=="desk_batch" || name=="desk_route") && Equals(Get(state,"accepted"),false);
@@ -580,14 +600,7 @@ namespace DeskOar
                 if (e.PostedCharacters.HasValue) state["postedCharacters"] = e.PostedCharacters.Value;
             }
 
-            var content = new List<Map>();
-            string png = Get(state, "png") as string;
-            state.Remove("png");
-            if (png != null) content.Add(new Map { ["type"] = "image", ["data"] = png, ["mimeType"] = "image/png" });
-            content.Add(new Map { ["type"] = "text", ["text"] = Json.Encode(state) });
-            var result = new Map { ["content"] = content, ["isError"] = failed };
-            if (string.CompareOrdinal(version, "2025-06-18") >= 0) result["structuredContent"] = state;
-            return Success(id, result);
+            return state;
         }
 
         // Never infer a different target after a failed operation. Route all

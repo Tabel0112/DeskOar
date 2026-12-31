@@ -1,14 +1,17 @@
-.PHONY: all test dom-test view-test codex-test web-test web-codex-test desktop-test browser-test cancel-test benchmark codex-gui-test
+.PHONY: all test cli-test dom-test view-test codex-test web-test web-codex-test desktop-test browser-test cancel-test benchmark codex-gui-test
 all: bin/deskoar
 
 bin/deskoar: $(wildcard Sources/*.swift Pages/*.html) Pages Makefile Build/build.py ../dom/page.js
 	python3 Build/build.py
 
 # Offline. Includes the opt-in compatibility profile without changing user config.
-test: all view-test
+test: all view-test cli-test
 	python3 -B Tests/smoke.py
 	python3 -B Tests/smoke.py --fixtures
 	python3 -B Tests/web.py
+
+cli-test: all
+	python3 -B Tests/cli.py
 
 codex-test: all
 	python3 -B Tests/smoke.py --codex

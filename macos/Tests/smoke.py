@@ -19,7 +19,7 @@ ALL_TOOLS = {"desk_route", "desk_dom", "desk_stop", "desk_resume", "desk_batch",
 
 
 CORE = {name for name in ALL_TOOLS if name.startswith("desk_") or name == "status"}
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 
 
 class Rejection(str):

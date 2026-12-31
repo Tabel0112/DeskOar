@@ -18,7 +18,7 @@ namespace DeskOar
             using (var sha=SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
         }
-        internal ReleaseFixture(string version="0.10.0",bool wrongLine=false)
+        internal ReleaseFixture(string version="0.11.0",bool wrongLine=false)
         {
             Setup=File.ReadAllBytes("build/DeskOar-Setup.exe");
             Name="DeskOar-Windows-"+version+"-Setup.exe";

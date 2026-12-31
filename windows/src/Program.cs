@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("DeskOar for Windows")]
 [assembly: AssemblyDescription("DeskOar local desktop tools for Windows")]
 [assembly: AssemblyProduct("DeskOar for Windows")]
-[assembly: AssemblyVersion("0.10.0.0")]
-[assembly: AssemblyFileVersion("0.10.0.0")]
+[assembly: AssemblyVersion("0.11.0.0")]
+[assembly: AssemblyFileVersion("0.11.0.0")]
 [assembly: ComVisible(false)]
 
 namespace DeskOar
@@ -19,6 +19,8 @@ namespace DeskOar
         [MTAThread]
         static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--cli") return Cli.Run(args);
+            if (args.Length == 2 && args[0] == "--cli-server") return Cli.Serve(args[1]);
             if (args.Length == 1 && args[0] == "--mcp") {
                 var gate = new LocalGate();
                 try { Protocol.Run(gate); }
@@ -90,7 +92,9 @@ namespace DeskOar
         public static readonly string V80Installed = Path.Combine(Home,"DeskOar-0.8.0.exe");
         public static readonly string V80Permit = Path.Combine(Home,"desktop-0.8.0.permit");
         public static readonly string V90Installed = Path.Combine(Home,"DeskOar-0.9.0.exe");
+        public static readonly string V100Installed = Path.Combine(Home,"DeskOar-0.10.0.exe");
         public static readonly string V90Permit = Path.Combine(Home,"desktop-0.9.0.permit");
+        public static readonly string V100Permit = Path.Combine(Home,"desktop-0.10.0.permit");
         public static readonly string Installed = Path.Combine(Home,"DeskOar-"+Version+".exe");
         public static readonly string Permit = Path.Combine(Home,"desktop-"+Version+".permit");
         // The managed command is absolute. A client can supply different profile
@@ -107,6 +111,7 @@ namespace DeskOar
                 return Path.Combine(home,Path.GetFileName(Permit));
             }
         }
+        public static string UserProfile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         public static string Config {
             get {
                 var dir = Environment.GetEnvironmentVariable("CODEX_HOME");

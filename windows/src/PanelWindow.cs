@@ -76,7 +76,7 @@ namespace DeskOar
             AutoScaleDimensions=new SizeF(96,96);
             AutoScaleMode=AutoScaleMode.Dpi;
             Font=new Font("Segoe UI",10);
-            ClientSize=new Size(632,450);
+            ClientSize=new Size(632,490);
             MinimumSize=new Size(590,405);
             StartPosition=FormStartPosition.CenterScreen;
             BackColor=Color.White;
@@ -169,8 +169,8 @@ namespace DeskOar
             Text="DeskOar   ·   "+Local("Windows 控制面板","Windows control panel");
             update.Text=Local("一键更新","Update");
             language.Text=Local("English","简体中文");
-            guidance.Text=Local("启用后，Codex 可读取窗口、截图并操作键鼠。请只授权可信任务。\n关闭面板不会暂停桌面控制。",
-                "Codex can read windows, take screenshots and control your mouse and keyboard. Only allow trusted tasks. Closing this panel leaves access unchanged.");
+            guidance.Text=Local("启用后，本机任务可读取窗口、截图并操作键鼠。请只授权可信任务。\n关闭面板不会暂停桌面控制。",
+                "Local tasks can read windows, take screenshots and control your mouse and keyboard. Only allow trusted tasks. Closing this panel leaves access unchanged.");
             pause.Text=Local("立即暂停","Pause now");
             remove.Text=Local("卸载","Uninstall");
             message.AccessibleName=Local("操作提示","Activity");
@@ -213,11 +213,11 @@ namespace DeskOar
             registration.Text=busy ? Local("正在处理 DeskOar 配置…","Setting up DeskOar for Codex…") :
                 !checkedOnce ? Local("正在检查 Codex 配置…","Checking Codex settings…") :
                 !known ? Local("无法读取配置，仍可立即暂停。","Unable to check settings. Pause now is still available.") :
-                upgrading ? Local("可升级到新版。升级将暂停旧连接，请在完成后重启客户端。",
-                    "Upgrade available. This pauses older connections. Restart your client afterward.") :
-                installed ? Local("已完成 Codex 配置。","Configured for Codex.") :
+                upgrading ? Local("升级会安装 Dot 技能并暂停旧连接。",
+                    "Upgrading installs the Dot skill and pauses older connections.") :
+                installed ? Local("已配置 Codex。启用后可自检本机程序和 Dot 技能。","Configured for Codex. Enable to test DeskOar and the Dot skill.") :
                 pauseFirst ? Local("请先暂停旧版，再安装此版本。","Pause the older version before installing.") :
-                Local("首次使用时，DeskOar 会将本机服务添加到 Codex 配置。","Setup adds DeskOar to your local Codex settings.");
+                Local("将为当前用户配置 Codex 并安装 Dot 技能。","Setup configures Codex and installs the Dot skill for this user.");
             main.Text=busy ? Local("处理中…","Working…") : !checkedOnce ? Local("检查中…","Checking…") :
                 !known ? Local("重新检查","Check again") : upgrading ? Local("升级并启用","Upgrade and enable") :
                 pauseFirst ? Local("请先暂停","Pause first") : !installed ? Local("安装并启用","Install and enable") :
@@ -322,10 +322,11 @@ namespace DeskOar
                 Notice("正在验证本机服务，仍可立即暂停。","Verifying the local service. You can still pause now.");
                 bool verified=await access.EnableVerified(generation,limit,()=>Task.Run(ClientCheck.Verify));
                 if (verified && !IsDisposed && generation==access.Generation) {
-                    string next=registered ? "Service verified. Start a new Codex chat." :
-                        "Setup complete. Restart ChatGPT or Codex and start a new chat.";
-                    if (result.Contains("快捷方式")) next+=" Shortcut unavailable. Reopen this installer to manage access.";
-                    Notice(result,next);
+                    bool link=result.Contains("快捷方式");
+                    Notice("本机检查通过。请重启 ChatGPT 或 Codex。使用 Dot 时，在 Computers 中连接此电脑，再发「用 DeskOar 只查状态」。"+
+                        (link ? " 快捷方式不可用，请用安装包打开控制台。":""),
+                        "Local checks passed. Restart ChatGPT or Codex. For Dot, connect this PC under Computers, then ask “Use DeskOar to check status only.”"+
+                        (link ? " Shortcut unavailable. Reopen this installer.":""));
                 }
             } catch(Exception e) {
                 if (!IsDisposed && generation==access.Generation)
@@ -339,15 +340,15 @@ namespace DeskOar
 
         void Remove()
         {
-            if(MessageBox.Show(this,Local("请先完全退出 ChatGPT 和 Codex。要暂停桌面控制并移除本机 DeskOar 和它添加的配置吗？",
-                "Quit ChatGPT and Codex first. Pause desktop control and remove DeskOar and its Codex settings?"),
+            if(MessageBox.Show(this,Local("请先完全退出 ChatGPT 和 Codex。要暂停桌面控制并移除本机 DeskOar、配置和未改动的 Dot 技能吗？",
+                "Quit ChatGPT and Codex first. Pause desktop control and remove DeskOar, its Codex settings and the unmodified Dot skill?"),
                 Local("卸载 DeskOar","Uninstall DeskOar"),MessageBoxButtons.OKCancel,MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2)!=DialogResult.OK) return;
             try {
                 var result=Installation.Remove();
-                MessageBox.Show(this,Local(result,result.Contains("快捷方式") ?
-                    "DeskOar removed. The desktop shortcut was left unchanged." :
-                    "Desktop control paused and DeskOar removed. Restart ChatGPT to refresh the tool list."),"DeskOar");
+                MessageBox.Show(this,Local(result,"DeskOar removed. Restart ChatGPT."+
+                    (result.Contains("快捷方式") ? " Desktop shortcut unchanged.":"")+
+                    (result.Contains("Dot") ? " Check the remaining deskoar-dot skill files.":"")),"DeskOar");
                 Close();
             } catch(Exception e) {
                 Notice(e.Message,"Removal failed. Quit ChatGPT and Codex and try again.\r\n"+e.Message,true);
@@ -395,8 +396,8 @@ namespace DeskOar
                     if (clicks!=1) throw new IOException("搜索按钮应触发 1 次，实际触发 "+clicks+" 次。");
                     if (await submitted.Task!=Probe.Sample || box.Text!=Probe.Sample)
                         throw new IOException("搜索按钮收到的中文或搜索框内容与测试文字不符。");
-                    Notice("自检通过。已发现 "+Probe.ToolCount+" 个工具，在临时窗口读回中文，并确认搜索按钮仅触发 1 次。",
-                        "Self-test passed. Found "+Probe.ToolCount+" tools, read back Chinese text and confirmed exactly one search in the test window.");
+                    Notice("自检通过。已核对 Dot 技能文件、MCP 和 CLI 的 "+Probe.ToolCount+" 个工具、中文读回和单次搜索。Dot 连接需在 ChatGPT 中确认。",
+                        "Self-test passed. Verified the Dot skill file, "+Probe.ToolCount+" MCP and CLI tools, Chinese text and one search. Check the Dot connection in ChatGPT.");
                 }
             } catch(Exception e) {
                 if (IsDisposed || generation!=access.Generation) return;

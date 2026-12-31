@@ -25,7 +25,7 @@ def benchmark(c, origin, legacy=False):
     ready = dict(tab=tab, expectedOrigin=origin, waitFor='请输入商品关键词', waitMs=3000)
     assert call('read', **ready)['matched']
     print('COLD Chrome ms', round((time.perf_counter()-start)*1000), flush=True)
-    for mode in (['0.9.0'] if legacy else ['0.10.0-single','0.10.0-batch']):
+    for mode in (['baseline-single'] if legacy else ['current-single','current-batch']):
         samples, server = [], []
         batch = mode.endswith('batch')
         for i in range(11):

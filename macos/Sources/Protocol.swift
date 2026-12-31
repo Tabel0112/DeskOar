@@ -157,7 +157,7 @@ struct Tool {
 private let target: Object = ["type": "string", "enum": ["demo", "calculator"]]
 private let editor: Object = ["type": "string", "enum": ["demo", "textedit"], "default": "demo"]
 private let webID: Object = ["type": "string", "minLength": 1, "maxLength": 160]
-let deskOarVersion = "0.10.0"
+let deskOarVersion = "0.11.0"
 private let domStep = Tool("dom_step", "", [
         "op":["type":"string","enum":["search","click","fill","select","scroll"]],
         "label":["type":"string","minLength":1,"maxLength":256],
@@ -169,7 +169,7 @@ private let domStep = Tool("dom_step", "", [
         "waitFor":["type":"string","minLength":1,"maxLength":256],
         "waitMs":["type":"integer","minimum":0,"maximum":5000]
     ], optional:["label","query","submit","expectedPrevious","text","pixels","waitFor","waitMs"])
-@MainActor private let coreTools = DesktopTools.tools + [
+@MainActor let coreTools = DesktopTools.tools + [
     Tool("desk_route", "Route one task by supplying exactly one target: window for a focused desktop app or existing login, tab + expectedOrigin for a managed page, or url to open in a separate browser. read gets text, rows preserves items, look captures a window image (window only), search needs query and expectedOrigin for existing web targets. Only request persistent to retain a dedicated browser profile with permission.", [
         "task":["type":"string","enum":["read","rows","look","search"]],
         "window":["type":"string","minLength":1,"maxLength":160],

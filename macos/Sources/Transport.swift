@@ -21,8 +21,10 @@ final class Transport: @unchecked Sendable {
         var cancelled = false
         var task: Task<Object?, Never>?
 
-        init(_ line: String) {
-            raw = try? JSONSerialization.jsonObject(with: Data(line.utf8), options: .fragmentsAllowed)
+        let client: CLI.Client?
+        init(_ raw: Any?, client: CLI.Client? = nil) {
+            self.raw = raw
+            self.client = client
             let msg = raw as? Object
             let params = msg?["params"] as? Object
             let args = (params?["arguments"] ?? Object()) as? Object
@@ -46,16 +48,25 @@ final class Transport: @unchecked Sendable {
         for task in tasks { task.cancel() }
     }
 
-    private func read(_ stream: AsyncStream<Request>.Continuation) {
-        while let line = readLine() {
-            let request = Request(line)
+    private func read(_ stream: AsyncStream<Request>.Continuation, listener: CLI.Listener?) {
+        while true {
+            let request: Request
+            if let listener {
+                do {
+                    guard let client = try listener.next() else { break }
+                    request = Request(client.request,client:client)
+                } catch { continue }
+            } else {
+                guard let line = readLine() else { break }
+                request = Request(try? JSONSerialization.jsonObject(with:Data(line.utf8),options:.fragmentsAllowed))
+            }
             if let message = request.raw as? Object, message["jsonrpc"] as? String == "2.0",
                message["id"] == nil, message["method"] as? String == "notifications/cancelled",
                let params = message["params"] as? Object, let id = RequestID(params["requestId"]) {
                 cancel(id)
                 continue
             }
-            if request.isStop { cancel() }
+            if request.isStop || request.client?.closing == true { cancel() }
             if request.id != nil && !request.isStop {
                 lock.withLock { pending.append(request) }
             }
@@ -65,18 +76,22 @@ final class Transport: @unchecked Sendable {
                 stream.finish()
                 return
             }
+            if request.client?.closing == true {
+                stream.finish()
+                return
+            }
         }
         cancel()
         stream.finish()
     }
 
-    @MainActor func run(_ server: MCPServer) async -> Bool {
+    @MainActor func run(_ server: MCPServer, listener: CLI.Listener? = nil) async -> Bool {
         // The client may close its response pipe while our browser is alive.
         // Receive EPIPE instead of a process-wide SIGPIPE so shutdown can run.
         let output = FileHandle.standardOutput
         _ = fcntl(output.fileDescriptor, F_SETNOSIGPIPE, 1)
         let requests = AsyncStream<Request>(bufferingPolicy:.bufferingOldest(128)) { stream in
-            DispatchQueue(label:"deskoar.input").async { self.read(stream) }
+            DispatchQueue(label:"deskoar.input").async { self.read(stream,listener:listener) }
         }
         for await request in requests {
             // No suspension before registering the task, so a cancellation
@@ -93,6 +108,10 @@ final class Transport: @unchecked Sendable {
                 request.task = nil
             }
             guard let response else { continue }
+            if let client = request.client {
+                client.reply(response)
+                continue
+            }
             do {
                 var bytes = try JSONSerialization.data(withJSONObject: response, options: .withoutEscapingSlashes)
                 bytes.append(10)

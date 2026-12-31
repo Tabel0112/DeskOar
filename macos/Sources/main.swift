@@ -1,8 +1,11 @@
 import AppKit
 
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.first == "--cli" { MainActor.assumeIsolated { CLI.run(Array(arguments.dropFirst())) } }
+let session = arguments.count == 2 && arguments.first == "--cli-session" ? arguments[1] : nil
 let fixtures = CommandLine.arguments.dropFirst().elementsEqual(["--fixtures"])
-guard fixtures || CommandLine.arguments.count == 1 else {
-    FileHandle.standardError.write(Data("Usage: deskoar [--fixtures]\n".utf8))
+guard fixtures || session != nil || CommandLine.arguments.count == 1 else {
+    FileHandle.standardError.write(Data("Usage: deskoar [--fixtures | --cli ...]\n".utf8))
     exit(2)
 }
 
@@ -33,7 +36,14 @@ Task { @MainActor in
         }
         return result
     }
-    let cleanExit = await Transport().run(server)
+    let cleanExit: Bool
+    if let session {
+        guard let listener = try? CLI.Listener(session) else { exit(1) }
+        _ = await server.handle(["jsonrpc":"2.0","id":0,"method":"initialize","params":["protocolVersion":"2025-11-25"]] as Object)
+        cleanExit = await Transport().run(server, listener:listener)
+    } else {
+        cleanExit = await Transport().run(server)
+    }
     await desktop.shutdown()
     if !cleanExit { exit(1) }
     NSApplication.shared.terminate(nil)

@@ -18,6 +18,7 @@ namespace DeskOar
         static bool NormalFile(string path) => File.Exists(path) && !Linked(Paths.Home) && !Linked(path);
         // 0.1.0–0.1.2 shared a path. Match each release only at its own install path.
         static readonly (string Path,long Size,string Hash)[] PreviousReleases = {
+            (Paths.V100Installed,257536,"f81395d4cdc2436f1d2c0a24880d74345798dbb4fd222f82d8c399a372423647"),
             (Paths.V90Installed,215552,"6f4d279c9413e8cc32998ac56b510213bba50f1434552533eac47f087e902aff"),
             (Paths.V80Installed,178688,"1dc82094aaece63f5629bc82afd4dd4c320bb8bb879ec9275d63f39a317923b7"),
             (Paths.V71Installed,162816,"e7b10b59796de8d89013d2d0f8d7aa184d2f30804c4ac0173e8a4fcf48969c19"),
@@ -117,8 +118,11 @@ namespace DeskOar
                 // its permit with this release, even if switching config fails.
                 stage="暂停各版本";
                 LocalGate.PauseAll();
-                stage="更新 Codex 配置";
-                migrate(previous);
+                stage="安装 Dot 技能";
+                DotSkill.Configure(()=>{
+                    stage="更新 Codex 配置";
+                    migrate(previous);
+                });
                 stage="验证新版";
                 if (!Installed) throw new InvalidDataException("升级验证失败，已暂停。");
             } catch (InvalidDataException) { throw; }
@@ -218,7 +222,7 @@ namespace DeskOar
             bool copied=false;
             try {
                 copied=EnsureCopy();
-                Config.Apply(true);
+                DotSkill.Configure(()=>Config.Apply(true));
                 if (!Installed) throw new IOException("未能验证安装，请检查配置文件。");
             } catch {
                 if (copied) {
@@ -244,8 +248,11 @@ namespace DeskOar
             if (Here) File.Move(Paths.Installed,Path.Combine(Path.GetTempPath(),
                 "DeskOar-removed-"+Guid.NewGuid().ToString("N")+".exe"));
             else File.Delete(Paths.Installed);
-            try { (shortcut ?? Shortcut)(false); } catch { return "已移除服务，桌面快捷方式未更改。"; }
-            return "已关闭控制并移除配置。请重启 ChatGPT 以刷新工具列表。";
+            string result="已关闭控制并移除配置。请重启 ChatGPT。";
+            try { if (!DotSkill.Remove()) result+=" 已保留改动过的 Dot 技能。"; }
+            catch { result+=" Dot 技能未完全移除，请检查 .agents\\skills\\deskoar-dot。"; }
+            try { (shortcut ?? Shortcut)(false); } catch { result+=" 桌面快捷方式未更改。"; }
+            return result;
         }
     }
 }

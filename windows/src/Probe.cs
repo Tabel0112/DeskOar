@@ -83,9 +83,28 @@ namespace DeskOar
                 (string)x["label"]==fieldLabel && (bool)x["visible"] && !(bool)x["secure"] &&
                 x.ContainsKey("value") && Sample.Equals(x["value"]))) throw new IOException("未从搜索框读回中文测试文字。");
         }
+        // list is stateless. Do not open a CLI session or interact with any apps.
+        static void CheckCli()
+        {
+            var info=new ProcessStartInfo(Paths.Installed,"--cli list") {
+                CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,
+                StandardOutputEncoding=new UTF8Encoding(false) };
+            using (var child=Process.Start(info)) {
+                var output=child.StandardOutput.ReadToEndAsync();
+                if (!child.WaitForExit(9000)) {
+                    child.Kill();
+                    throw new TimeoutException("CLI 检查超时。");
+                }
+                if (child.ExitCode!=0 || !output.Wait(1200) || !(Json.Decode(output.Result) is IEnumerable list) ||
+                    !list.Cast<string>().OrderBy(x=>x).SequenceEqual(new Protocol(new LocalGate()).ToolNames.OrderBy(x=>x)))
+                    throw new IOException("CLI 工具列表不完整。");
+            }
+        }
         internal static void VerifyAccess() => Check(0,null,null);
         internal static void Check(int pid,string title,string fieldLabel)
         {
+            DotSkill.Verify();
+            CheckCli();
             var info=new ProcessStartInfo(Paths.Installed,"--mcp") {
                 CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
                 StandardOutputEncoding=new UTF8Encoding(false) };
