@@ -18,7 +18,7 @@ if mode=='fake':
 elif mode=='config':
     args+=['-out:build/ConfigTests.exe','src/Registration.cs','tests/ConfigTests.cs']
 elif mode=='install-test':
-    args+=['-out:build/InstallTests.exe','src/Registration.cs','src/Installation.cs','src/DotSkill.cs','src/LocalGate.cs','src/Protocol.cs','tests/InstallTests.cs']
+    args+=['-out:build/InstallTests.exe','src/Registration.cs','src/Installation.cs','src/CliShutdown.cs','src/DotSkill.cs','src/LocalGate.cs','src/Protocol.cs','tests/InstallTests.cs']
 elif mode=='focus-test':
     args+=['-out:build/FocusTests.exe','src/Protocol.cs','src/Foreground.cs','tests/FocusTests.cs']
 elif mode=='update-test':

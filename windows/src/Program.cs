@@ -92,8 +92,8 @@ namespace DeskOar
         public static readonly string V80Installed = Path.Combine(Home,"DeskOar-0.8.0.exe");
         public static readonly string V80Permit = Path.Combine(Home,"desktop-0.8.0.permit");
         public static readonly string V90Installed = Path.Combine(Home,"DeskOar-0.9.0.exe");
-        public static readonly string V100Installed = Path.Combine(Home,"DeskOar-0.10.0.exe");
         public static readonly string V90Permit = Path.Combine(Home,"desktop-0.9.0.permit");
+        public static readonly string V100Installed = Path.Combine(Home,"DeskOar-0.10.0.exe");
         public static readonly string V100Permit = Path.Combine(Home,"desktop-0.10.0.permit");
         public static readonly string Installed = Path.Combine(Home,"DeskOar-"+Version+".exe");
         public static readonly string Permit = Path.Combine(Home,"desktop-"+Version+".permit");

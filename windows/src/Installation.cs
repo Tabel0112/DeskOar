@@ -241,7 +241,27 @@ namespace DeskOar
             // Even if the configuration is unreadable, revoke local control first.
             LocalGate.PauseAll();
             if (LegacyRegistration) throw new InvalidDataException("旧版配置仍在使用，已保留。请先完成升级。");
-            if (!Here) using (File.Open(Paths.Installed,FileMode.Open,FileAccess.Read,FileShare.None)) { }
+            using (var stop=Environment.OSVersion.Platform==PlatformID.Win32NT ? CliShutdown.Open() : null) {
+                stop?.Set();
+                if (!Here) {
+                    // An idle CLI session can still have the installed image mapped.
+                    // Keep registration intact if another client still holds it.
+                    var clock=System.Diagnostics.Stopwatch.StartNew();
+                    while (true) {
+                        try {
+                            using (File.Open(Paths.Installed,FileMode.Open,FileAccess.Read,FileShare.None)) { }
+                            break;
+                        } catch(IOException e) when (stop!=null && (e.HResult & 65535)==32 && clock.ElapsedMilliseconds<5000) {
+                            System.Threading.Thread.Sleep(60);
+                        }
+                    }
+                }
+                return RemoveVerified(shortcut);
+            }
+        }
+
+        static string RemoveVerified(Action<bool> shortcut)
+        {
             Config.Apply(false);
             if (Config.Present()) throw new IOException("配置未移除，请退出 ChatGPT 后重试。");
             if (!HasCopy) throw new IOException("新版文件已变化，已保留。");

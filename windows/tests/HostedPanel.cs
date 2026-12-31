@@ -96,6 +96,26 @@ static class HostedPanel
     static int Main(string[] args) {
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
             Environment.GetEnvironmentVariable("RUNNER_OS")!="Windows") return 2;
+        if (args.Length==1 && args[0]=="cli-target") {
+            var thread=new Thread(()=>{
+                using (var form=new System.Windows.Forms.Form { Text="CLI cancellation", Width=420,Height=220 })
+                using (var timer=new System.Windows.Forms.Timer { Interval=600 }) {
+                    var first=new System.Windows.Forms.Button { Text="Start wait", Left=20, Top=20, Width=180, Height=42 };
+                    var next=new System.Windows.Forms.Button { Text="Continue test", Left=20, Top=75, Width=180, Height=42 };
+                    var result=new System.Windows.Forms.Label { Text="On standby", Left=20, Top=130, Width=270 };
+                    form.Controls.Add(first); form.Controls.Add(next); form.Controls.Add(result);
+                    form.Shown+=(s,e)=>Console.WriteLine("ready");
+                    first.Click+=(s,e)=>{ Console.WriteLine("started"); timer.Start(); };
+                    timer.Tick+=(s,e)=>{ timer.Stop(); result.Text="Ready now"; };
+                    next.Click+=(s,e)=>{ result.Text="Did continue"; };
+                    System.Windows.Forms.Application.Run(form);
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            return 0;
+        }
         if (args.Length==1 && args[0]=="check-mask") {
             using (var stream=Console.OpenStandardInput())
             using (var bmp=new System.Drawing.Bitmap(stream)) {

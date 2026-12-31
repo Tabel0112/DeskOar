@@ -72,6 +72,39 @@ def browser(origin):
     print('PASS rejected stale write, ambiguous middle step stopped without replay',flush=True)
 
 
+def cancellation():
+    """Interrupt a real caller during a delayed read. Confirm the same batch normally completes."""
+    for interrupt in (False, True):
+        app = subprocess.Popen(['build/HostedPanel.exe','cli-target'],stdout=subprocess.PIPE)
+        try:
+            assert app.stdout.readline().strip()==b'ready'
+            win, = run('desk_windows','-',data={'pid':app.pid})['windows']
+            assert win['title']=='CLI cancellation'
+            run('desk_focus','-',data={'window':win['id']})
+            args = dict(window=win['id'],steps=[
+                dict(action='press',label='Start wait',waitFor='Ready now'),
+                dict(action='press',label='Continue test',waitFor='Did continue')])
+            with subprocess.Popen([str(EXE),'--cli','--session',SESSION,'desk_batch','-'],
+                                  stdin=subprocess.PIPE,stdout=subprocess.PIPE) as client:
+                client.stdin.write(json.dumps(args).encode())
+                client.stdin.close()
+                if interrupt:
+                    assert app.stdout.readline().strip()==b'started'
+                    client.kill()
+                else:
+                    out=client.stdout.read()
+                    assert json.loads(out)['completed']==2, out[:450]
+                client.wait(timeout=10)
+            # A final read is serialized behind the batch and waits for the timer.
+            expected = 'Ready now' if interrupt else 'Did continue'
+            state = run('desk_inspect','-',data=dict(window=win['id'],mode='read',waitFor=expected,waitMs=2500))
+            assert state['matched'] and expected in str(state['text']), str(state)[:350]
+        finally:
+            app.terminate()
+            app.wait(timeout=6)
+    print('PASS killed CLI client during first wait prevents second action, normal control completed',flush=True)
+
+
 def main(mode):
     global EXE
     if mode.startswith('--windows'):
@@ -99,6 +132,8 @@ def main(mode):
         assert not run('desk_resume')['paused']
         run('desk_windows','-',data={'pid':'invalid'},reject=True)
         print('PASS CLI discovery, errors, pause persistence, named session isolation',flush=True)
+        if mode == '--windows-enabled':
+            cancellation()
         if mode != '--basic':
             with ThreadingHTTPServer(('127.0.0.1',0),Demo) as http:
                 threading.Thread(target=http.serve_forever,daemon=True).start()
@@ -107,8 +142,9 @@ def main(mode):
                 finally:
                     http.shutdown()
     finally:
-        run('close')
+        # Keep the paused process resident. The hosted uninstall must stop it.
         if not paused:
+            run('close')
             run('close',session=other)
 
 

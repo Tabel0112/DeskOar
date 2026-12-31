@@ -306,6 +306,11 @@ namespace DeskOar {
                 }
             }
             Directory.CreateDirectory(folder);
+            var note=Path.Combine(folder,"my-note.txt");
+            File.WriteAllText(note,"keep");
+            Reject(()=>Installation.Install(shortcut));
+            Check(File.ReadAllText(note)=="keep" && !File.Exists(file) && !File.Exists(marker));
+            File.Delete(note);
             File.WriteAllText(file,"custom");
             Reject(()=>Installation.Install(shortcut));
             Check(File.ReadAllText(file)=="custom" && !File.Exists(marker) && File.ReadAllText(Paths.Config)==initial);

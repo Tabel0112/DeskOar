@@ -1,5 +1,10 @@
 """Exercise private local sessions without desktop access or browser launch."""
+import hashlib
 import json
+import os
+from pathlib import Path
+import socket
+import stat
 import subprocess
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +24,26 @@ def invoke(name, *args, stdin=None, error=None):
     return result
 
 
+def endpoint(name):
+    path = BINARY.resolve()
+    key = f"{path}:{path.stat().st_ino}:{VERSION}:{name}"
+    digest = hashlib.sha256(key.encode()).hexdigest()[:32]
+    return Path(f"/private/tmp/deskoar-{os.geteuid()}-{digest}/cli")
+
+
+def disconnect_before_dispatch(name):
+    path = endpoint(name)
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    # Hold the receiver at the first connection until the second has hung up.
+    with socket.socket(socket.AF_UNIX) as blocker:
+        blocker.connect(str(path))
+        with socket.socket(socket.AF_UNIX) as abandoned:
+            abandoned.connect(str(path))
+            abandoned.sendall(b'{"name":"desk_resume","arguments":{}}\n')
+    assert invoke(name, "status")["paused"]
+
+
 def main():
     first = "cli-" + uuid.uuid4().hex[:12]
     other = first.upper()
@@ -33,6 +58,7 @@ def main():
     assert invoke(first, "schema", "desk_inspect")["inputSchema"]["required"] == ["window"]
     try:
         assert invoke(first, "desk_stop")["paused"]
+        disconnect_before_dispatch(first)
         state = invoke(first, "status", "-", stdin=b"{}\n")
         assert state["version"] == VERSION and state["profile"] == "core" and state["paused"]
         invoke(first, "desk_dom", '{"op":"tabs"}', error="PAUSED")
@@ -47,10 +73,12 @@ def main():
         assert not invoke(first, "status")["paused"]
         assert invoke(first, "desk_stop")["paused"]
         assert invoke(first, "close")["closed"]
+        assert not endpoint(first).exists()
         assert not invoke(first, "status")["paused"]
     finally:
         for name in (first, other):
             assert invoke(name, "close")["closed"]
+            assert not endpoint(name).exists()
     print("PASS CLI discovery, validation, named session state, concurrent startup, pause/resume and close")
 
 

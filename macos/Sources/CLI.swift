@@ -172,9 +172,12 @@ enum CLI {
             } catch { close(lease); throw error }
         }
 
-        deinit {
+        // Called once by the serial consumer after the final accept. Release
+        // the lease before acknowledging close, so the next process can start.
+        func finish() {
             try? socket.close()
             unlink(folder + "/cli")
+            rmdir(folder)
             close(lease)
         }
 
@@ -206,6 +209,21 @@ enum CLI {
             let params:Object = ["name":closing ? "desk_release" : name,"arguments":args]
             request = ["jsonrpc":"2.0","id":1,"method":"tools/call","params":params]
         }
+        // A disconnected caller must not leave a queued action behind. A
+        // client sends exactly one line, so further readability means EOF or
+        // a protocol violation. Duplicate the fd until Dispatch stops watching.
+        func watchDisconnect(_ cancel:@escaping @Sendable () -> Void) -> DispatchSourceRead? {
+            let fd = dup(socket.fileDescriptor)
+            guard fd >= 0 else { cancel(); return nil }
+            var event = pollfd(fd:fd,events:Int16(POLLIN),revents:0)
+            guard poll(&event,1,0) == 0 else { close(fd); cancel(); return nil }
+            let source = DispatchSource.makeReadSource(fileDescriptor:fd,queue:.global())
+            source.setEventHandler(handler:cancel)
+            source.setCancelHandler { close(fd) }
+            source.resume()
+            return source
+        }
+
         func reply(_ message:Object) {
             var state:Object = ["code":"SESSION_ERROR","message":"Check state before retrying.","outcome":"unknown"]
             var failed = true

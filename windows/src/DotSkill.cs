@@ -69,13 +69,17 @@ namespace DeskOar
 
         // Publish complete bytes before registration. If registration fails,
         // undo only this attempt and never overwrite a concurrent user edit.
-        internal static void Configure(Action register)
+        internal static void Configure(Action register=null)
         {
             byte[] bytes=Expected();
-            if (Matches(Skill,bytes)) { register(); return; }
+            bool hasMarker=Exists(Marker);
+            if (Matches(Skill,bytes)) { register?.Invoke(); return; }
             bool preview=Preview(Skill);
-            if (!preview && (Exists(Skill) || (Exists(Marker) && !Matches(Marker,Receipt) && !Matches(Marker,PreviewReceipt))))
-                throw new InvalidDataException(Conflict);
+            if (!preview) {
+                bool foreign=hasMarker ? !Matches(Marker,Receipt) && !Matches(Marker,PreviewReceipt) :
+                    Exists(Folder) && Directory.GetFileSystemEntries(Folder).Length!=0;
+                if (Exists(Skill) || foreign) throw new InvalidDataException(Conflict);
+            }
             Directory.CreateDirectory(Folder);
             string temp=Path.Combine(Folder,".setup-"+Guid.NewGuid().ToString("N"));
             string backup=temp+".bak";
@@ -99,8 +103,11 @@ namespace DeskOar
                 published=true;
                 if (preview && !Preview(backup)) throw new InvalidDataException(Conflict);
                 Verify();
-                register();
+                register?.Invoke();
             } catch {
+                // A failed ReplaceFile can leave the original under the backup name.
+                if (!published && preview && !Exists(Skill) && Preview(backup))
+                    File.Move(backup,Skill);
                 if (published && Matches(Skill,bytes)) {
                     if (preview && Exists(backup)) File.Replace(backup,Skill,null);
                     else if (!preview) File.Delete(Skill);

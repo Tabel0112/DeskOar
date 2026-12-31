@@ -131,6 +131,34 @@ namespace DeskOar
 
         readonly BlockingCollection<Request> queue=new BlockingCollection<Request>(16);
 
+        // An exit callback may already be queued when the consumer detaches it.
+        // Serialize cancellation with disposal, and never capture a later request.
+        sealed class ExitSignal : IDisposable
+        {
+            CancellationTokenSource source=new CancellationTokenSource();
+            internal CancellationToken Token => source.Token;
+            internal void Cancel() { lock (this) source?.Cancel(); }
+            public void Dispose() { lock (this) { source?.Dispose(); source=null; } }
+        }
+
+        static Map Execute(Protocol protocol,Request request,CancellationToken shutdown,out bool failed)
+        {
+            // Once received, stop must clear handles and latch the pause even if
+            // its caller exits. Close is handled separately for the same reason.
+            if (request.Name=="desk_stop")
+                return protocol.Execute(request.Name,request.Args,request.Token,out failed);
+            using (var exited=new ExitSignal())
+            using (var call=CancellationTokenSource.CreateLinkedTokenSource(request.Token,shutdown,exited.Token)) {
+                EventHandler onExit=(_,e)=>exited.Cancel();
+                request.Client.Exited+=onExit;
+                try {
+                    request.Client.EnableRaisingEvents=true;
+                    if (request.Client.HasExited) exited.Cancel();
+                    return protocol.Execute(request.Name,request.Args,call.Token,out failed);
+                } finally { request.Client.Exited-=onExit; }
+            }
+        }
+
         // Input runs independently so a valid stop can cancel an in-flight
         // operation and the whole preceding queue, even during an observation.
         void Accept()
@@ -181,16 +209,21 @@ namespace DeskOar
         {
             // Simultaneous first calls may launch siblings. Only the mutex
             // owner can accept work. No tool input goes on its command line.
-            using (var mutex=new Mutex(false,mutexName)) {
+            using (var mutex=new Mutex(false,mutexName))
+            using (var signal=CliShutdown.Open())
+            using (var shutdown=new ExitSignal()) {
                 try { if (!mutex.WaitOne(0)) return 0; }
                 catch (AbandonedMutexException) { }
                 var gate=new LocalGate();
+                var watcher=ThreadPool.RegisterWaitForSingleObject(signal,(_,expired)=>shutdown.Cancel(),null,Timeout.Infinite,true);
                 try {
+                    if (signal.WaitOne(0)) return 0;
                     var protocol=new Protocol(gate);
                     new Thread(Accept) { IsBackground=true, Name="DeskOar CLI input" }.Start();
-                    while (queue.TryTake(out var request,IdleMs)) {
+                    while (queue.TryTake(out var request,IdleMs,shutdown.Token)) {
                         using (request.Pipe)
                         using (request.Client) {
+                            if (signal.WaitOne(0)) return 0;
                             bool failed=false;
                             string result;
                             try {
@@ -198,20 +231,21 @@ namespace DeskOar
                                     gate.Shutdown();
                                     result=Cli.Closed;
                                 } else {
-                                    if (request.Client.HasExited && request.Name!="desk_stop") continue;
-                                    result=Json.Encode(protocol.Execute(request.Name,request.Args,request.Token,out failed));
+                                    result=Json.Encode(Execute(protocol,request,shutdown.Token,out failed));
                                 }
                             } catch (Exception) {
                                 failed=true;
                                 result=Cli.Error("EXECUTION_FAILED","Inspect state before retrying.","unknown");
                             }
+                            if (shutdown.Token.IsCancellationRequested) return 0;
                             try { Send(request.Pipe,result,failed); }
                             catch (Exception) { } // Client disconnected. Never repeat the operation.
                             if (request.Name=="close") return failed ? 1 : 0;
                         }
                     }
                     return 0;
-                } finally { gate.Shutdown(); mutex.ReleaseMutex(); }
+                } catch (OperationCanceledException) when (shutdown.Token.IsCancellationRequested) { return 0; }
+                finally { watcher.Unregister(null); gate.Shutdown(); mutex.ReleaseMutex(); }
             }
         }
     }

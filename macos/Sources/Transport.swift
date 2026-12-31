@@ -102,14 +102,21 @@ final class Transport: @unchecked Sendable {
                 return request.cancelled
             }
             if cancelled { task.cancel() }
+            let monitor: DispatchSourceRead?
+            if let client = request.client, !request.isStop, !client.closing {
+                monitor = client.watchDisconnect { task.cancel() }
+            } else { monitor = nil }
             let response = await task.value
+            monitor?.cancel()
             lock.withLock {
                 pending.removeAll { $0 === request }
                 request.task = nil
             }
             guard let response else { continue }
             if let client = request.client {
+                if client.closing { listener?.finish() }
                 client.reply(response)
+                if client.closing { return true }
                 continue
             }
             do {
@@ -121,6 +128,7 @@ final class Transport: @unchecked Sendable {
                 return false
             }
         }
+        listener?.finish()
         return true
     }
 }

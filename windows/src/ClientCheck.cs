@@ -17,7 +17,7 @@ namespace DeskOar
             if (upgrade) return Installation.Upgrade(shortcut);
             if (!registered) return Installation.Install(shortcut);
             if (!Installation.Installed) throw new IOException("安装状态已变化，请重新检查。");
-            DotSkill.Configure(()=>{});
+            DotSkill.Configure();
             return "本机服务已通过检查。请在新的 Codex 对话中使用。";
         }
 
